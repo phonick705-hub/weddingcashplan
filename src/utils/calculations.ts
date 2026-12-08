@@ -40,7 +40,12 @@ export function getEffectiveInstallments(item: WeddingExpenseItem): number {
   return 1;
 }
 
+export function isServicePayment(item: WeddingExpenseItem): boolean {
+  return item.paymentMethod === 'service';
+}
+
 export function getMonthlyPaymentPreview(item: WeddingExpenseItem): number {
+  if (isServicePayment(item)) return 0;
   const total = Math.round(item.totalCost || 0);
   if (total === 0) return 0;
   const count = getEffectiveInstallments(item);
@@ -51,8 +56,11 @@ export function getMonthlyPaymentPreview(item: WeddingExpenseItem): number {
  * Computes the payment amount for an item in a specific YYYY-MM month.
  * Respects per-month manual overrides if set; otherwise splits totalCost across effective installments.
  * Supports negative values for points or discount deductions.
+ * Items with paymentMethod === 'service' are excluded from cashflow and subtotals.
  */
 export function getItemAmountForMonth(item: WeddingExpenseItem, monthKey: string): number {
+  if (isServicePayment(item)) return 0;
+
   if (
     item.monthlyOverrides &&
     Object.prototype.hasOwnProperty.call(item.monthlyOverrides, monthKey)
@@ -98,6 +106,7 @@ export function computeMonthlyCashflow(
     let weddingExpense = 0;
 
     items.forEach((item) => {
+      if (isServicePayment(item)) return;
       const amount = getItemAmountForMonth(item, monthKey);
       if (amount !== 0) {
         weddingExpense += amount;

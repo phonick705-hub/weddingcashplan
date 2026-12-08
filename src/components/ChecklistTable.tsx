@@ -123,7 +123,9 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   const filteredTotals = useMemo(() => {
     return filteredItems.reduce(
       (acc, item) => {
-        acc.cost += item.totalCost;
+        if (item.paymentMethod !== 'service') {
+          acc.cost += item.totalCost;
+        }
         if (item.completed) acc.completed += 1;
         return acc;
       },
@@ -541,15 +543,23 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 
                     <td
                       className={`py-3.5 px-3 align-top text-right whitespace-nowrap font-mono text-xs sm:text-sm font-semibold tabular-nums ${
-                        item.totalCost < 0 ? 'text-emerald-700' : 'text-slate-900'
+                        item.paymentMethod === 'service'
+                          ? 'text-amber-700/80'
+                          : item.totalCost < 0
+                          ? 'text-emerald-700'
+                          : 'text-slate-900'
                       }`}
                     >
                       {formatWon(item.totalCost)}
-                      {item.totalCost < 0 && (
+                      {item.paymentMethod === 'service' ? (
+                        <div className="text-[10px] font-sans font-medium text-amber-700">
+                          소계 제외
+                        </div>
+                      ) : item.totalCost < 0 ? (
                         <div className="text-[10px] font-sans font-medium text-emerald-600">
                           포인트·할인 차감
                         </div>
-                      )}
+                      ) : null}
                     </td>
 
                     <td className="py-3.5 pl-3 pr-5 align-top text-right whitespace-nowrap">

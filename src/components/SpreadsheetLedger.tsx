@@ -174,7 +174,10 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
   const monthKeys = useMemo(() => cashflowPoints.map((p) => p.monthKey), [cashflowPoints]);
 
   const totalWeddingSum = useMemo(
-    () => items.reduce((sum, item) => sum + item.totalCost, 0),
+    () =>
+      items
+        .filter((item) => item.paymentMethod !== 'service')
+        .reduce((sum, item) => sum + item.totalCost, 0),
     [items]
   );
 
@@ -200,9 +203,10 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     };
     items.forEach((item) => {
       const p: PayerType = item.payer === 'groom' || item.payer === 'bride' ? item.payer : 'joint';
-      acc.all.sum += item.totalCost;
+      const costForTotal = item.paymentMethod === 'service' ? 0 : item.totalCost;
+      acc.all.sum += costForTotal;
       acc[p].count += 1;
-      acc[p].sum += item.totalCost;
+      acc[p].sum += costForTotal;
     });
     return acc;
   }, [items]);
@@ -216,7 +220,10 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
   );
 
   const visibleWeddingSum = useMemo(
-    () => visibleItems.reduce((sum, item) => sum + item.totalCost, 0),
+    () =>
+      visibleItems
+        .filter((item) => item.paymentMethod !== 'service')
+        .reduce((sum, item) => sum + item.totalCost, 0),
     [visibleItems]
   );
 
@@ -226,21 +233,23 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     let i = 0;
     while (i < visibleItems.length) {
       const g = (visibleItems[i].groupName || '').trim();
+      const firstCost =
+        visibleItems[i].paymentMethod === 'service' ? 0 : visibleItems[i].totalCost;
       if (!g) {
         result[i] = {
           groupName: '',
           isStart: true,
           span: 1,
           startIndex: i,
-          groupTotalCost: visibleItems[i].totalCost,
+          groupTotalCost: firstCost,
         };
         i += 1;
         continue;
       }
       let end = i + 1;
-      let sum = visibleItems[i].totalCost;
+      let sum = firstCost;
       while (end < visibleItems.length && (visibleItems[end].groupName || '').trim() === g) {
-        sum += visibleItems[end].totalCost;
+        sum += visibleItems[end].paymentMethod === 'service' ? 0 : visibleItems[end].totalCost;
         end += 1;
       }
       const span = end - i;
@@ -1283,8 +1292,17 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
                   {/* Col 3: 총비용 */}
                   <td
+                    title={
+                      item.paymentMethod === 'service'
+                        ? '결제수단이 서비스인 항목은 결혼 지출 소계에 합산되지 않습니다'
+                        : undefined
+                    }
                     className={`md:sticky md:left-[330px] md:z-10 border-r border-slate-200 py-0.5 px-1 ${
-                      item.totalCost < 0 ? 'bg-emerald-50/75' : 'bg-amber-50/55'
+                      item.paymentMethod === 'service'
+                        ? 'bg-slate-50/75'
+                        : item.totalCost < 0
+                        ? 'bg-emerald-50/75'
+                        : 'bg-amber-50/55'
                     }`}
                   >
                     <NumberInputCell
@@ -1298,7 +1316,11 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                         })
                       }
                       className={`font-medium ${
-                        item.totalCost < 0 ? 'text-emerald-700' : 'text-slate-900'
+                        item.paymentMethod === 'service'
+                          ? 'text-amber-700/80'
+                          : item.totalCost < 0
+                          ? 'text-emerald-700'
+                          : 'text-slate-900'
                       }`}
                     />
                   </td>
@@ -1467,11 +1489,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     ) : item.paymentMethod === 'service' ? (
                       <div className="flex items-center justify-center py-0.5">
                         <span className="text-[11px] font-medium text-amber-700 whitespace-nowrap">
-                          {item.totalCost < 0
-                            ? '서비스 차감'
-                            : item.totalCost === 0
-                            ? '무상 서비스'
-                            : '서비스 제공'}
+                          서비스 · 소계 제외
                         </span>
                       </div>
                     ) : (
@@ -1499,10 +1517,16 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                   {/* Col 7: 월 납입액 미리보기 */}
                   <td
                     className={`bg-slate-50/70 border-r-2 border-slate-300 py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${
-                      item.totalCost < 0 ? 'text-emerald-700 font-medium' : 'text-slate-700'
+                      item.paymentMethod === 'service'
+                        ? 'text-amber-700/80 text-[11px] font-sans'
+                        : item.totalCost < 0
+                        ? 'text-emerald-700 font-medium'
+                        : 'text-slate-700'
                     }`}
                   >
-                    {hasOverrides
+                    {item.paymentMethod === 'service'
+                      ? '소계제외'
+                      : hasOverrides
                       ? '직접입력'
                       : item.totalCost !== 0
                       ? formatNum(monthlyPreview)
@@ -1511,18 +1535,25 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
                   {/* Monthly Timeline Cells */}
                   {monthKeys.map((mk) => {
+                    const isService = item.paymentMethod === 'service';
                     const cellVal = getItemAmountForMonth(item, mk);
                     const isOverridden =
+                      !isService &&
                       item.monthlyOverrides &&
                       Object.prototype.hasOwnProperty.call(item.monthlyOverrides, mk);
                     const isEditingThis =
-                      editingCell?.itemId === item.id && editingCell?.monthKey === mk;
+                      !isService && editingCell?.itemId === item.id && editingCell?.monthKey === mk;
 
                     return (
                       <td
                         key={mk}
+                        title={
+                          isService
+                            ? '결제수단이 서비스인 항목은 소계에 합산되지 않습니다'
+                            : undefined
+                        }
                         onClick={() => {
-                          if (!isEditingThis) {
+                          if (!isService && !isEditingThis) {
                             setEditingCell({
                               itemId: item.id,
                               monthKey: mk,
@@ -1530,15 +1561,17 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                             });
                           }
                         }}
-                        className={`border-r border-slate-100 py-1.5 px-2 text-right font-mono tabular-nums cursor-pointer transition-colors ${
-                          cellVal < 0
-                            ? 'bg-emerald-50/50 text-emerald-700 font-semibold'
+                        className={`border-r border-slate-100 py-1.5 px-2 text-right font-mono tabular-nums transition-colors ${
+                          isService
+                            ? 'text-slate-300 bg-slate-50/40 cursor-default'
+                            : cellVal < 0
+                            ? 'bg-emerald-50/50 text-emerald-700 font-semibold cursor-pointer hover:bg-slate-100/80'
                             : isOverridden
-                            ? 'bg-amber-50/40 text-slate-900 font-medium'
+                            ? 'bg-amber-50/40 text-slate-900 font-medium cursor-pointer hover:bg-slate-100/80'
                             : cellVal > 0
-                            ? 'text-slate-900 font-medium bg-white'
-                            : 'text-slate-300 bg-white'
-                        } hover:bg-slate-100/80`}
+                            ? 'text-slate-900 font-medium bg-white cursor-pointer hover:bg-slate-100/80'
+                            : 'text-slate-300 bg-white cursor-pointer hover:bg-slate-100/80'
+                        }`}
                       >
                         {isEditingThis ? (
                           <div onClick={(e) => e.stopPropagation()}>

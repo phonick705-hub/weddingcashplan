@@ -306,7 +306,9 @@ export default function App() {
   }, [items]);
 
   const summary = useMemo(() => {
-    const totalWeddingCost = items.reduce((s, i) => s + i.totalCost, 0);
+    const totalWeddingCost = items
+      .filter((i) => i.paymentMethod !== 'service')
+      .reduce((s, i) => s + i.totalCost, 0);
     const totalTargetBudget = Object.values(settings.categoryBudgets).reduce(
       (s, v) => s + v,
       0
@@ -342,9 +344,11 @@ export default function App() {
     return WEDDING_CATEGORIES.map((category) => {
       const catItems = items.filter((i) => i.category === category);
       const allocated = settings.categoryBudgets[category] || 0;
-      const plannedTotal = catItems.reduce((s, i) => s + i.totalCost, 0);
+      const plannedTotal = catItems
+        .filter((i) => i.paymentMethod !== 'service')
+        .reduce((s, i) => s + i.totalCost, 0);
       const completedTotal = catItems
-        .filter((i) => i.completed)
+        .filter((i) => i.completed && i.paymentMethod !== 'service')
         .reduce((s, i) => s + i.totalCost, 0);
       const completedCount = catItems.filter((i) => i.completed).length;
 

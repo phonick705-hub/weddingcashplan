@@ -592,10 +592,14 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 />
               </div>
 
-              <div className="text-xs text-slate-600 pt-1 border-t border-amber-200/60 tabular-nums">
-                {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 서비스{' '}
-                <strong className="text-amber-700 font-mono">{formatWon(costNum)}</strong>{' '}
-                {isDiscount ? '차감 반영됩니다.' : costNum === 0 ? '무상 제공으로 기록됩니다.' : '반영됩니다.'}
+              <div className="text-xs text-slate-600 pt-1 border-t border-amber-200/60 tabular-nums space-y-1">
+                <div>
+                  {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'} · 서비스{' '}
+                  <strong className="text-amber-700 font-mono">{formatWon(costNum)}</strong>
+                </div>
+                <div className="text-[11px] text-amber-800">
+                  결제수단이 서비스인 항목은 <strong>결혼 지출 소계 및 월별 현금흐름에 합산되지 않습니다.</strong>
+                </div>
               </div>
             </div>
           )}
