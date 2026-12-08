@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { PaymentMethod, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
-import { CATEGORY_COLORS, WEDDING_CATEGORIES } from '../data/initialData';
+import { PayerType, PaymentMethod, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
+import { CATEGORY_COLORS, PAYER_OPTIONS, WEDDING_CATEGORIES } from '../data/initialData';
 import {
   formatCompactKRW,
   formatWon,
@@ -16,6 +16,7 @@ interface ChecklistTableProps {
   filterResetKey?: number;
   onSelectCategory: (cat: WeddingCategory | 'ALL') => void;
   onToggleComplete: (id: string) => void;
+  onChangePayer?: (id: string, payer: PayerType) => void;
   onEditItem: (item: WeddingExpenseItem) => void;
   onDeleteItem: (id: string) => void;
   onAddItem: () => void;
@@ -23,6 +24,7 @@ interface ChecklistTableProps {
 
 type CompletionFilter = 'all' | 'pending' | 'completed';
 type MethodFilter = 'all' | PaymentMethod;
+type PayerFilter = 'all' | PayerType;
 type SortMode = 'custom' | 'dueDate';
 
 export const ChecklistTable: React.FC<ChecklistTableProps> = ({
@@ -32,6 +34,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   filterResetKey = 0,
   onSelectCategory,
   onToggleComplete,
+  onChangePayer,
   onEditItem,
   onDeleteItem,
   onAddItem,
@@ -39,6 +42,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<CompletionFilter>('all');
   const [methodFilter, setMethodFilter] = useState<MethodFilter>('all');
+  const [payerFilter, setPayerFilter] = useState<PayerFilter>('all');
   const [sortMode, setSortMode] = useState<SortMode>('custom');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
@@ -48,6 +52,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     setSearchQuery('');
     setStatusFilter('all');
     setMethodFilter('all');
+    setPayerFilter('all');
   }, [filterResetKey]);
 
   useEffect(() => {
@@ -65,6 +70,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
       if (statusFilter === 'pending' && item.completed) return false;
       if (statusFilter === 'completed' && !item.completed) return false;
       if (methodFilter !== 'all' && item.paymentMethod !== methodFilter) return false;
+      if (payerFilter !== 'all' && (item.payer || 'joint') !== payerFilter) return false;
       if (q) {
         const hay = `${item.groupName || ''} ${item.name} ${item.notes} ${item.category}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -80,7 +86,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     }
 
     return filtered;
-  }, [items, selectedCategory, statusFilter, methodFilter, searchQuery, sortMode]);
+  }, [items, selectedCategory, statusFilter, methodFilter, payerFilter, searchQuery, sortMode]);
 
   const groupRuns = useMemo(() => {
     const runs: Array<{ groupName: string; isStart: boolean; span: number }> = new Array(
@@ -129,6 +135,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     selectedCategory !== 'ALL' ||
     statusFilter !== 'all' ||
     methodFilter !== 'all' ||
+    payerFilter !== 'all' ||
     searchQuery.trim() !== '';
 
   return (
@@ -169,6 +176,30 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   <X className="w-3.5 h-3.5" />
                 </button>
               )}
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(
+                [
+                  { id: 'all', label: '전체결제자' },
+                  { id: 'groom', label: '신랑' },
+                  { id: 'bride', label: '신부' },
+                  { id: 'joint', label: '공동' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setPayerFilter(tab.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    payerFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
 
             <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
@@ -284,6 +315,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   onSelectCategory('ALL');
                   setStatusFilter('all');
                   setMethodFilter('all');
+                  setPayerFilter('all');
                   setSearchQuery('');
                 }}
                 className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
@@ -310,6 +342,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 <th className="py-3 px-2 w-12">완료</th>
                 <th className="py-3 px-3">항목 및 메모</th>
                 <th className="py-3 px-3 whitespace-nowrap">일정 기한</th>
+                <th className="py-3 px-3 whitespace-nowrap text-center">결제자</th>
                 <th className="py-3 px-3 whitespace-nowrap">결제 수단 · 할부/영수증</th>
                 <th className="py-3 px-3 text-right whitespace-nowrap">총비용</th>
                 <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">관리</th>
@@ -398,6 +431,45 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
 
                     <td className="py-3.5 px-3 align-top whitespace-nowrap text-xs font-mono tabular-nums text-slate-600">
                       {item.dueDate || '미정'}
+                    </td>
+
+                    <td className="py-3 px-3 align-top whitespace-nowrap text-center">
+                      <div
+                        role="group"
+                        aria-label={`${item.name} 결제자 선택`}
+                        className="inline-flex items-center p-0.5 bg-slate-100 rounded-md"
+                      >
+                        {PAYER_OPTIONS.map((opt) => {
+                          const currentPayer: PayerType =
+                            item.payer === 'groom' || item.payer === 'bride'
+                              ? item.payer
+                              : 'joint';
+                          const active = currentPayer === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => {
+                                if (onChangePayer && currentPayer !== opt.value) {
+                                  onChangePayer(item.id, opt.value);
+                                }
+                              }}
+                              aria-pressed={active}
+                              className={`px-2 py-0.5 text-[11px] rounded transition-colors whitespace-nowrap ${
+                                active
+                                  ? opt.value === 'groom'
+                                    ? 'bg-white text-sky-800 font-semibold shadow-xs'
+                                    : opt.value === 'bride'
+                                    ? 'bg-white text-rose-700 font-semibold shadow-xs'
+                                    : 'bg-white text-[#1B4D3E] font-semibold shadow-xs'
+                                  : 'text-slate-500 hover:text-slate-800'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </td>
 
                     <td className="py-3.5 px-3 align-top whitespace-nowrap text-xs tabular-nums">

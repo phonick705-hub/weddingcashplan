@@ -13,8 +13,12 @@ import {
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { CashflowSettings, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
+import { CashflowSettings, PayerType, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
 import { DEFAULT_SETTINGS, WEDDING_CATEGORIES } from '../data/initialData';
+
+export function sanitizePayer(val: unknown): PayerType {
+  return val === 'groom' || val === 'bride' || val === 'joint' ? val : 'joint';
+}
 
 export interface CloudPlannerDoc extends CashflowSettings {
   id: string;
@@ -122,6 +126,7 @@ function sanitizeExpenseItem(item: WeddingExpenseItem, userUid: string) {
     completed: Boolean(item.completed),
     notes: (item.notes || '').trim().slice(0, 500),
     groupName: (item.groupName || '').trim().slice(0, 40),
+    payer: sanitizePayer(item.payer),
     updatedBy: userUid,
     updatedAt: serverTimestamp(),
   };
@@ -214,6 +219,7 @@ export function subscribePlannerItems(
             typeof data.sortOrder === 'number' && Number.isFinite(data.sortOrder)
               ? data.sortOrder
               : undefined,
+          payer: sanitizePayer(data.payer),
         };
       });
       onItems(sortExpenseItems(list));

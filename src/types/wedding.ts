@@ -7,6 +7,7 @@ export type WeddingCategory =
   | '청첩장·모임';
 
 export type PaymentMethod = 'card' | 'cash';
+export type PayerType = 'groom' | 'bride' | 'joint';
 
 export interface WeddingExpenseItem {
   id: string;
@@ -24,6 +25,7 @@ export interface WeddingExpenseItem {
   notes: string;
   groupName?: string; // 사용자 지정 그룹명 (예: 웨딩홀, 스드메, 예식)
   sortOrder?: number; // 사용자 지정 목록 순서
+  payer?: PayerType; // 결제자 (신랑 / 신부 / 공동)
 }
 
 export interface CashflowSettings {

@@ -77,6 +77,10 @@ function loadLocalItems(): WeddingExpenseItem[] {
           typeof item.sortOrder === 'number' && Number.isFinite(item.sortOrder)
             ? item.sortOrder
             : undefined,
+        payer:
+          item.payer === 'groom' || item.payer === 'bride' || item.payer === 'joint'
+            ? item.payer
+            : 'joint',
       }))
     );
   } catch {
@@ -1119,6 +1123,7 @@ export default function App() {
                   filterResetKey={checklistFilterResetKey}
                   onSelectCategory={setSelectedCategory}
                   onToggleComplete={handleToggleComplete}
+                  onChangePayer={(id, payer) => void handleUpdateItem(id, { payer })}
                   onEditItem={(item) => {
                     setEditingItem(item);
                     setIsModalOpen(true);

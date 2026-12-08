@@ -6,7 +6,7 @@ import {
   WeddingCategory,
   WeddingExpenseItem,
 } from '../types/wedding';
-import { CATEGORY_COLORS } from '../data/initialData';
+import { CATEGORY_COLORS, PAYER_LABELS } from '../data/initialData';
 import {
   formatCompactKRW,
   formatWon,
@@ -76,6 +76,20 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
   const cashReceiptMissingItems = cashItems.filter((i) => !i.cashReceipt);
   const cardShare = totalWeddingCost > 0 ? (cardTotal / totalWeddingCost) * 100 : 0;
   const cashShare = totalWeddingCost > 0 ? (cashTotal / totalWeddingCost) * 100 : 0;
+
+  // Payer breakdown (Groom / Bride / Joint)
+  const groomTotal = items
+    .filter((i) => i.payer === 'groom')
+    .reduce((s, i) => s + i.totalCost, 0);
+  const brideTotal = items
+    .filter((i) => i.payer === 'bride')
+    .reduce((s, i) => s + i.totalCost, 0);
+  const jointTotal = items
+    .filter((i) => !i.payer || i.payer === 'joint')
+    .reduce((s, i) => s + i.totalCost, 0);
+  const groomShare = totalWeddingCost > 0 ? (groomTotal / totalWeddingCost) * 100 : 0;
+  const brideShare = totalWeddingCost > 0 ? (brideTotal / totalWeddingCost) * 100 : 0;
+  const jointShare = totalWeddingCost > 0 ? (jointTotal / totalWeddingCost) * 100 : 0;
 
   return (
     <div className="space-y-6">
@@ -258,6 +272,32 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
             </div>
 
             <div className="py-4">
+              <div className="text-xs text-slate-500">결제자별 분담 비중 (신랑 · 신부 · 공동)</div>
+              <div className="mt-1.5 grid grid-cols-3 gap-2 text-xs tabular-nums">
+                <div>
+                  <span className="text-slate-500">신랑 </span>
+                  <strong className="text-sky-800">{formatCompactKRW(groomTotal)}</strong>
+                  <span className="text-slate-400 ml-1">({groomShare.toFixed(0)}%)</span>
+                </div>
+                <div className="text-center">
+                  <span className="text-slate-500">신부 </span>
+                  <strong className="text-rose-700">{formatCompactKRW(brideTotal)}</strong>
+                  <span className="text-slate-400 ml-1">({brideShare.toFixed(0)}%)</span>
+                </div>
+                <div className="text-right">
+                  <span className="text-slate-500">공동 </span>
+                  <strong className="text-[#1B4D3E]">{formatCompactKRW(jointTotal)}</strong>
+                  <span className="text-slate-400 ml-1">({jointShare.toFixed(0)}%)</span>
+                </div>
+              </div>
+              <div className="mt-2 h-2 w-full rounded-full bg-slate-100 overflow-hidden flex">
+                <div style={{ width: `${groomShare}%` }} className="bg-sky-700 h-full" />
+                <div style={{ width: `${brideShare}%` }} className="bg-rose-500 h-full" />
+                <div style={{ width: `${jointShare}%` }} className="bg-[#1B4D3E] h-full" />
+              </div>
+            </div>
+
+            <div className="py-4">
               <div className="text-xs text-slate-500">현금영수증 미체크 항목 점검</div>
               {cashReceiptMissingItems.length === 0 ? (
                 <p className="mt-1 text-sm font-medium text-emerald-700">
@@ -356,7 +396,7 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
                     <div className="min-w-0">
                       <div className="text-sm font-medium text-slate-900 truncate">{item.name}</div>
                       <div className="text-xs text-slate-500">
-                        {item.category} ·{' '}
+                        {PAYER_LABELS[item.payer || 'joint']} 결제 · {item.category} ·{' '}
                         {item.paymentMethod === 'card'
                           ? item.isInstallment
                             ? `카드 ${effInst}개월 할부 (월 ${formatCompactKRW(monthlyVal)})`

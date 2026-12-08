@@ -197,6 +197,11 @@
           "type": "number",
           "description": "Custom display order index (0 to 100000)."
         },
+        "payer": {
+          "type": "string",
+          "enum": ["groom", "bride", "joint"],
+          "description": "Who pays for this expense item: groom, bride, or joint."
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128,
