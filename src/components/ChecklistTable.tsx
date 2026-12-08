@@ -1,0 +1,389 @@
+import React, { useMemo, useState } from 'react';
+import { PaymentMethod, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
+import { CATEGORY_COLORS, WEDDING_CATEGORIES } from '../data/initialData';
+import {
+  formatCompactKRW,
+  formatWon,
+  getEffectiveInstallments,
+  getMonthlyPaymentPreview,
+} from '../utils/calculations';
+import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+
+interface ChecklistTableProps {
+  items: WeddingExpenseItem[];
+  selectedCategory: WeddingCategory | 'ALL';
+  onSelectCategory: (cat: WeddingCategory | 'ALL') => void;
+  onToggleComplete: (id: string) => void;
+  onEditItem: (item: WeddingExpenseItem) => void;
+  onDeleteItem: (id: string) => void;
+  onAddItem: () => void;
+}
+
+type CompletionFilter = 'all' | 'pending' | 'completed';
+type MethodFilter = 'all' | PaymentMethod;
+
+export const ChecklistTable: React.FC<ChecklistTableProps> = ({
+  items,
+  selectedCategory,
+  onSelectCategory,
+  onToggleComplete,
+  onEditItem,
+  onDeleteItem,
+  onAddItem,
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<CompletionFilter>('all');
+  const [methodFilter, setMethodFilter] = useState<MethodFilter>('all');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const filteredItems = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return items
+      .filter((item) => {
+        if (selectedCategory !== 'ALL' && item.category !== selectedCategory) return false;
+        if (statusFilter === 'pending' && item.completed) return false;
+        if (statusFilter === 'completed' && !item.completed) return false;
+        if (methodFilter !== 'all' && item.paymentMethod !== methodFilter) return false;
+        if (q) {
+          const hay = `${item.name} ${item.notes} ${item.category}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.completed !== b.completed) return a.completed ? 1 : -1;
+        return (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
+      });
+  }, [items, selectedCategory, statusFilter, methodFilter, searchQuery]);
+
+  const filteredTotals = useMemo(() => {
+    return filteredItems.reduce(
+      (acc, item) => {
+        acc.cost += item.totalCost;
+        if (item.completed) acc.completed += 1;
+        return acc;
+      },
+      { cost: 0, completed: 0 }
+    );
+  }, [filteredItems]);
+
+  const hasFilters =
+    selectedCategory !== 'ALL' ||
+    statusFilter !== 'all' ||
+    methodFilter !== 'all' ||
+    searchQuery.trim() !== '';
+
+  return (
+    <section className="bg-white border border-slate-200 rounded-xl">
+      <div className="p-5 sm:p-6 border-b border-slate-100 space-y-4">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-900">결혼 준비 일정 체크리스트</h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 mt-1 tabular-nums">
+              <span>표시 {filteredItems.length}건</span>
+              <span aria-hidden="true">·</span>
+              <span>완료 {filteredTotals.completed}건</span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-slate-800">
+                항목 총비용 합계 {formatCompactKRW(filteredTotals.cost)}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative flex-1 sm:flex-initial min-w-[190px]">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="항목명, 메모 검색"
+                aria-label="체크리스트 검색"
+                className="w-full pl-9 pr-8 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="검색어 지우기"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(
+                [
+                  { id: 'all', label: '전체수단' },
+                  { id: 'card', label: '카드' },
+                  { id: 'cash', label: '현금' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setMethodFilter(tab.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    methodFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(
+                [
+                  { id: 'all', label: '전체' },
+                  { id: 'pending', label: '예정' },
+                  { id: 'completed', label: '완료' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    statusFilter === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+          <button
+            type="button"
+            onClick={() => onSelectCategory('ALL')}
+            className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+              selectedCategory === 'ALL'
+                ? 'bg-[#1B4D3E] text-white'
+                : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+            }`}
+          >
+            전체 항목
+          </button>
+          {WEDDING_CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => onSelectCategory(cat)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                selectedCategory === cat
+                  ? 'bg-[#1B4D3E] text-white'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {filteredItems.length === 0 ? (
+        <div className="py-16 px-6 text-center">
+          <p className="text-sm font-medium text-slate-800">표시할 준비 항목이 없습니다</p>
+          <p className="text-xs text-slate-500 mt-1">
+            검색 조건을 초기화하거나 새로운 준비 일정을 추가해 보세요.
+          </p>
+          <div className="mt-4 flex items-center justify-center gap-2">
+            {hasFilters && (
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectCategory('ALL');
+                  setStatusFilter('all');
+                  setMethodFilter('all');
+                  setSearchQuery('');
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+              >
+                필터 초기화
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onAddItem}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#153D31] rounded-lg"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              항목 추가하기
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
+                <th className="py-3 pl-5 pr-2 w-12">완료</th>
+                <th className="py-3 px-3">항목 및 메모</th>
+                <th className="py-3 px-3 whitespace-nowrap">일정 기한</th>
+                <th className="py-3 px-3 whitespace-nowrap">결제 수단 · 할부/영수증</th>
+                <th className="py-3 px-3 text-right whitespace-nowrap">총비용</th>
+                <th className="py-3 pl-3 pr-5 text-right whitespace-nowrap">관리</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-sm">
+              {filteredItems.map((item) => {
+                const isConfirming = confirmDeleteId === item.id;
+                const hasOverrides =
+                  item.monthlyOverrides && Object.keys(item.monthlyOverrides).length > 0;
+                const effInst = getEffectiveInstallments(item);
+                const monthlyPreview = getMonthlyPaymentPreview(item);
+
+                return (
+                  <tr
+                    key={item.id}
+                    className={`hover:bg-slate-50/80 transition-colors ${
+                      item.completed ? 'bg-slate-50/30' : ''
+                    }`}
+                  >
+                    <td className="py-3.5 pl-5 pr-2 align-top">
+                      <button
+                        type="button"
+                        onClick={() => onToggleComplete(item.id)}
+                        aria-label={`${item.name} ${item.completed ? '완료 취소' : '완료 처리'}`}
+                        className={`w-6 h-6 mt-0.5 rounded-md border flex items-center justify-center transition-colors ${
+                          item.completed
+                            ? 'bg-[#1B4D3E] border-[#1B4D3E] text-white'
+                            : 'bg-white border-slate-300 hover:border-[#1B4D3E]'
+                        }`}
+                      >
+                        {item.completed && <Check className="w-3.5 h-3.5 stroke-[2.5]" />}
+                      </button>
+                    </td>
+
+                    <td className="py-3.5 px-3 align-top min-w-[210px] max-w-[360px]">
+                      <button
+                        type="button"
+                        onClick={() => onEditItem(item)}
+                        className={`text-left font-medium hover:text-[#1B4D3E] transition-colors ${
+                          item.completed ? 'text-slate-400 line-through' : 'text-slate-900'
+                        }`}
+                      >
+                        {item.name}
+                      </button>
+                      <div className="flex items-center gap-2 text-xs text-slate-500 mt-1">
+                        <span
+                          className="w-1.5 h-1.5 rounded-xs shrink-0"
+                          style={{ backgroundColor: CATEGORY_COLORS[item.category] }}
+                          aria-hidden="true"
+                        />
+                        <span>{item.category}</span>
+                        {item.notes && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate text-slate-400">{item.notes}</span>
+                          </>
+                        )}
+                      </div>
+                    </td>
+
+                    <td className="py-3.5 px-3 align-top whitespace-nowrap text-xs font-mono tabular-nums text-slate-600">
+                      {item.dueDate || '미정'}
+                    </td>
+
+                    <td className="py-3.5 px-3 align-top whitespace-nowrap text-xs tabular-nums">
+                      {item.paymentMethod === 'card' ? (
+                        <div>
+                          <span className="font-medium text-sky-800">카드</span>
+                          <span className="text-slate-300 mx-1.5" aria-hidden="true">·</span>
+                          {hasOverrides ? (
+                            <span className="text-amber-800">월별 수동 분할</span>
+                          ) : item.isInstallment ? (
+                            <span className="text-slate-700 font-mono">
+                              {item.startMonth || '미정'} ~ {effInst}개월 (월{' '}
+                              {formatCompactKRW(monthlyPreview)})
+                            </span>
+                          ) : (
+                            <span className="text-slate-600 font-mono">
+                              {item.startMonth || '미정'} · 일시불
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <div>
+                          <span className="font-medium text-emerald-800">현금</span>
+                          <span className="text-slate-300 mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-slate-600 font-mono">
+                            {item.startMonth || '미정'}
+                          </span>
+                          <span className="text-slate-300 mx-1.5" aria-hidden="true">·</span>
+                          <span
+                            className={
+                              item.cashReceipt ? 'text-emerald-700 font-medium' : 'text-slate-400'
+                            }
+                          >
+                            {item.cashReceipt ? '현금영수증 발행' : '현금영수증 미발행'}
+                          </span>
+                        </div>
+                      )}
+                    </td>
+
+                    <td className="py-3.5 px-3 align-top text-right whitespace-nowrap font-mono text-xs sm:text-sm font-semibold text-slate-900 tabular-nums">
+                      {formatWon(item.totalCost)}
+                    </td>
+
+                    <td className="py-3.5 pl-3 pr-5 align-top text-right whitespace-nowrap">
+                      {isConfirming ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onDeleteItem(item.id);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="px-2.5 py-1 text-xs font-medium text-white bg-red-600 hover:bg-red-700 rounded-md"
+                          >
+                            삭제 확인
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 text-xs text-slate-600 hover:text-slate-900"
+                          >
+                            취소
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => onEditItem(item)}
+                            aria-label={`${item.name} 수정`}
+                            className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(item.id)}
+                            aria-label={`${item.name} 삭제`}
+                            className="p-2 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+};

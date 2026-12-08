@@ -1,0 +1,314 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { User } from 'firebase/auth';
+import { db, handleFirestoreError, OperationType } from '../firebase';
+import { CashflowSettings, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
+import { DEFAULT_SETTINGS, WEDDING_CATEGORIES } from '../data/initialData';
+
+export interface CloudPlannerDoc extends CashflowSettings {
+  id: string;
+  ownerUid: string;
+  ownerEmail: string;
+  memberEmails: string[];
+}
+
+function sanitizeCategoryBudgets(
+  budgets: Partial<Record<WeddingCategory, number>> | undefined
+): Record<WeddingCategory, number> {
+  const result = {} as Record<WeddingCategory, number>;
+  WEDDING_CATEGORIES.forEach((cat) => {
+    const raw = budgets?.[cat] ?? DEFAULT_SETTINGS.categoryBudgets[cat];
+    result[cat] = Math.max(0, Math.round(Number(raw) || 0));
+  });
+  return result;
+}
+
+function sanitizePlannerSettings(settings: CashflowSettings) {
+  return {
+    coupleTitle: (settings.coupleTitle || '우리의 결혼 준비').trim().slice(0, 100) || '우리의 결혼 준비',
+    weddingDate: /^\d{4}-\d{2}-\d{2}$/.test(settings.weddingDate || '')
+      ? settings.weddingDate
+      : '',
+    timelineStart: /^\d{4}-\d{2}$/.test(settings.timelineStart || '')
+      ? settings.timelineStart
+      : DEFAULT_SETTINGS.timelineStart,
+    timelineEnd: /^\d{4}-\d{2}$/.test(settings.timelineEnd || '')
+      ? settings.timelineEnd
+      : DEFAULT_SETTINGS.timelineEnd,
+    initialSavings: Math.max(0, Math.round(Number(settings.initialSavings) || 0)),
+    monthlyLivingExpense: Math.max(0, Math.round(Number(settings.monthlyLivingExpense) || 0)),
+    husbandSalary: Math.max(0, Math.round(Number(settings.husbandSalary) || 0)),
+    husbandOtherIncome: Math.max(0, Math.round(Number(settings.husbandOtherIncome) || 0)),
+    wifeSalary: Math.max(0, Math.round(Number(settings.wifeSalary) || 0)),
+    wifeOtherIncome: Math.max(0, Math.round(Number(settings.wifeOtherIncome) || 0)),
+    weddingGiftAmount: Math.max(0, Math.round(Number(settings.weddingGiftAmount) || 0)),
+    weddingGiftMonth: /^\d{4}-\d{2}$/.test(settings.weddingGiftMonth || '')
+      ? settings.weddingGiftMonth
+      : '',
+    weddingGiftInstallments: Math.max(
+      1,
+      Math.min(12, Math.round(Number(settings.weddingGiftInstallments) || 1))
+    ),
+    categoryBudgets: sanitizeCategoryBudgets(settings.categoryBudgets),
+  };
+}
+
+function sanitizeExpenseItem(item: WeddingExpenseItem, userUid: string) {
+  const cleanOverrides: Record<string, number> = {};
+  if (item.monthlyOverrides && typeof item.monthlyOverrides === 'object') {
+    Object.entries(item.monthlyOverrides)
+      .slice(0, 60)
+      .forEach(([k, v]) => {
+        if (/^\d{4}-\d{2}$/.test(k)) {
+          cleanOverrides[k] = Math.max(0, Math.round(Number(v) || 0));
+        }
+      });
+  }
+
+  const basePayload: Record<string, unknown> = {
+    name: (item.name || '항목').trim().slice(0, 100) || '항목',
+    category: WEDDING_CATEGORIES.includes(item.category) ? item.category : '웨딩홀',
+    paymentMethod: item.paymentMethod === 'cash' ? 'cash' : 'card',
+    isInstallment: item.paymentMethod === 'card' ? Boolean(item.isInstallment) : false,
+    installments:
+      item.paymentMethod === 'card' && item.isInstallment
+        ? Math.max(2, Math.min(36, Math.round(Number(item.installments) || 2)))
+        : 1,
+    cashReceipt: item.paymentMethod === 'cash' ? Boolean(item.cashReceipt) : false,
+    totalCost: Math.max(0, Math.round(Number(item.totalCost) || 0)),
+    startMonth: /^\d{4}-\d{2}$/.test(item.startMonth || '') ? item.startMonth : '',
+    dueDate: /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate || '') ? item.dueDate : '',
+    completed: Boolean(item.completed),
+    notes: (item.notes || '').trim().slice(0, 500),
+    updatedBy: userUid,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (Object.keys(cleanOverrides).length > 0) {
+    basePayload.monthlyOverrides = cleanOverrides;
+  }
+
+  return basePayload;
+}
+
+export function subscribeUserPlanners(
+  userEmail: string,
+  onPlanners: (planners: CloudPlannerDoc[]) => void,
+  onError?: (err: Error) => void
+) {
+  const normalized = userEmail.trim().toLowerCase();
+  const path = 'planners';
+  const q = query(collection(db, path), where('memberEmails', 'array-contains', normalized));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list: CloudPlannerDoc[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          ownerUid: String(data.ownerUid || ''),
+          ownerEmail: String(data.ownerEmail || ''),
+          memberEmails: Array.isArray(data.memberEmails) ? data.memberEmails : [],
+          coupleTitle: String(data.coupleTitle || DEFAULT_SETTINGS.coupleTitle),
+          weddingDate: String(data.weddingDate || ''),
+          timelineStart: String(data.timelineStart || DEFAULT_SETTINGS.timelineStart),
+          timelineEnd: String(data.timelineEnd || DEFAULT_SETTINGS.timelineEnd),
+          initialSavings: Number(data.initialSavings || 0),
+          monthlyLivingExpense: Number(data.monthlyLivingExpense || 0),
+          husbandSalary: Number(data.husbandSalary || 0),
+          husbandOtherIncome: Number(data.husbandOtherIncome || 0),
+          wifeSalary: Number(data.wifeSalary || 0),
+          wifeOtherIncome: Number(data.wifeOtherIncome || 0),
+          weddingGiftAmount: Number(data.weddingGiftAmount || 0),
+          weddingGiftMonth: String(data.weddingGiftMonth || ''),
+          weddingGiftInstallments: Number(data.weddingGiftInstallments || 1),
+          categoryBudgets: sanitizeCategoryBudgets(data.categoryBudgets),
+        };
+      });
+      onPlanners(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export function subscribePlannerItems(
+  plannerId: string,
+  onItems: (items: WeddingExpenseItem[]) => void
+) {
+  const path = `planners/${plannerId}/items`;
+  return onSnapshot(
+    collection(db, path),
+    (snap) => {
+      const list: WeddingExpenseItem[] = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          name: String(data.name || ''),
+          category: WEDDING_CATEGORIES.includes(data.category) ? data.category : '웨딩홀',
+          paymentMethod: data.paymentMethod === 'cash' ? 'cash' : 'card',
+          isInstallment: Boolean(data.isInstallment),
+          installments: Math.max(1, Number(data.installments) || 1),
+          cashReceipt: Boolean(data.cashReceipt),
+          totalCost: Number(data.totalCost || 0),
+          startMonth: String(data.startMonth || ''),
+          monthlyOverrides:
+            data.monthlyOverrides && typeof data.monthlyOverrides === 'object'
+              ? data.monthlyOverrides
+              : undefined,
+          dueDate: String(data.dueDate || ''),
+          completed: Boolean(data.completed),
+          notes: String(data.notes || ''),
+        };
+      });
+      onItems(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function createPersonalPlanner(
+  user: User,
+  seedSettings: CashflowSettings,
+  seedItems: WeddingExpenseItem[]
+): Promise<string> {
+  const email = (user.email || '').trim().toLowerCase();
+  if (!email) throw new Error('Verified Google email is required');
+
+  const plannerId = `planner_${user.uid}`;
+  const plannerPath = `planners/${plannerId}`;
+  try {
+    const batch = writeBatch(db);
+    const plannerRef = doc(db, 'planners', plannerId);
+    batch.set(plannerRef, {
+      ownerUid: user.uid,
+      ownerEmail: email,
+      memberEmails: [email],
+      ...sanitizePlannerSettings(seedSettings),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    seedItems.forEach((item) => {
+      const safeId = /^[a-zA-Z0-9_-]+$/.test(item.id)
+        ? item.id
+        : `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const itemRef = doc(db, 'planners', plannerId, 'items', safeId);
+      batch.set(itemRef, sanitizeExpenseItem(item, user.uid));
+    });
+
+    await batch.commit();
+    return plannerId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, plannerPath);
+  }
+}
+
+export async function updatePlannerSettings(
+  plannerId: string,
+  settings: CashflowSettings
+): Promise<void> {
+  const path = `planners/${plannerId}`;
+  try {
+    await updateDoc(doc(db, 'planners', plannerId), {
+      ...sanitizePlannerSettings(settings),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updatePlannerCoManagers(
+  plannerId: string,
+  ownerEmail: string,
+  coManagerEmails: string[]
+): Promise<void> {
+  const path = `planners/${plannerId}`;
+  const normalizedOwner = ownerEmail.trim().toLowerCase();
+  const unique = Array.from(
+    new Set([
+      normalizedOwner,
+      ...coManagerEmails
+        .map((e) => e.trim().toLowerCase())
+        .filter((e) => e && e !== normalizedOwner),
+    ])
+  ).slice(0, 10);
+
+  try {
+    await updateDoc(doc(db, 'planners', plannerId), {
+      memberEmails: unique,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function upsertPlannerItem(
+  plannerId: string,
+  item: WeddingExpenseItem,
+  userUid: string
+): Promise<void> {
+  const safeId = /^[a-zA-Z0-9_-]+$/.test(item.id)
+    ? item.id
+    : `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const path = `planners/${plannerId}/items/${safeId}`;
+  try {
+    await setDoc(doc(db, 'planners', plannerId, 'items', safeId), sanitizeExpenseItem(item, userUid));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePlannerItemFromCloud(
+  plannerId: string,
+  itemId: string
+): Promise<void> {
+  const path = `planners/${plannerId}/items/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'planners', plannerId, 'items', itemId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function replacePlannerItemsBatch(
+  plannerId: string,
+  nextItems: WeddingExpenseItem[],
+  userUid: string
+): Promise<void> {
+  const path = `planners/${plannerId}/items`;
+  try {
+    const existingSnap = await getDocs(collection(db, path));
+    const batch = writeBatch(db);
+    existingSnap.docs.forEach((d) => {
+      batch.delete(d.ref);
+    });
+    nextItems.forEach((item) => {
+      const safeId = /^[a-zA-Z0-9_-]+$/.test(item.id)
+        ? item.id
+        : `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      batch.set(doc(db, path, safeId), sanitizeExpenseItem(item, userUid));
+    });
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}

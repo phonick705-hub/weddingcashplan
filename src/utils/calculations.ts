@@ -1,0 +1,185 @@
+import {
+  CashflowSettings,
+  MonthlyCashflowPoint,
+  WeddingExpenseItem,
+} from '../types/wedding';
+
+export function buildMonthKeys(startMonth: string, endMonth: string): string[] {
+  if (!startMonth || !endMonth) return [];
+  const [sy, sm] = startMonth.split('-').map(Number);
+  const [ey, em] = endMonth.split('-').map(Number);
+  if (!sy || !sm || !ey || !em) return [];
+
+  const keys: string[] = [];
+  let y = sy;
+  let m = sm;
+  let guard = 0;
+  while ((y < ey || (y === ey && m <= em)) && guard < 60) {
+    keys.push(`${y}-${String(m).padStart(2, '0')}`);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    guard += 1;
+  }
+  return keys;
+}
+
+export function diffMonths(startMonth: string, targetMonth: string): number {
+  const [sy, sm] = startMonth.split('-').map(Number);
+  const [ty, tm] = targetMonth.split('-').map(Number);
+  if (!sy || !sm || !ty || !tm) return -1;
+  return (ty - sy) * 12 + (tm - sm);
+}
+
+export function getEffectiveInstallments(item: WeddingExpenseItem): number {
+  if (item.paymentMethod === 'card' && item.isInstallment) {
+    return Math.max(2, Math.min(36, Math.round(item.installments || 2)));
+  }
+  return 1;
+}
+
+export function getMonthlyPaymentPreview(item: WeddingExpenseItem): number {
+  const total = Math.max(0, Math.round(item.totalCost || 0));
+  if (total === 0) return 0;
+  const count = getEffectiveInstallments(item);
+  return Math.round(total / count);
+}
+
+/**
+ * Computes the payment amount for an item in a specific YYYY-MM month.
+ * Respects per-month manual overrides if set; otherwise splits totalCost across effective installments.
+ */
+export function getItemAmountForMonth(item: WeddingExpenseItem, monthKey: string): number {
+  if (
+    item.monthlyOverrides &&
+    Object.prototype.hasOwnProperty.call(item.monthlyOverrides, monthKey)
+  ) {
+    return Math.max(0, Math.round(item.monthlyOverrides[monthKey] || 0));
+  }
+
+  const total = Math.max(0, Math.round(item.totalCost || 0));
+  const count = getEffectiveInstallments(item);
+  if (total === 0 || !item.startMonth) return 0;
+
+  const offset = diffMonths(item.startMonth, monthKey);
+  if (offset < 0 || offset >= count) return 0;
+
+  const base = Math.floor(total / count);
+  const remainder = total - base * count;
+  return offset === 0 ? base + remainder : base;
+}
+
+export function getGiftIncomeForMonth(settings: CashflowSettings, monthKey: string): number {
+  const total = Math.max(0, Math.round(settings.weddingGiftAmount || 0));
+  const count = Math.max(1, Math.round(settings.weddingGiftInstallments || 1));
+  if (total === 0 || !settings.weddingGiftMonth) return 0;
+
+  const offset = diffMonths(settings.weddingGiftMonth, monthKey);
+  if (offset < 0 || offset >= count) return 0;
+
+  const base = Math.floor(total / count);
+  const remainder = total - base * count;
+  return offset === 0 ? base + remainder : base;
+}
+
+export function computeMonthlyCashflow(
+  items: WeddingExpenseItem[],
+  settings: CashflowSettings
+): MonthlyCashflowPoint[] {
+  const monthKeys = buildMonthKeys(settings.timelineStart, settings.timelineEnd);
+  let cumulativeBalance = Math.round(settings.initialSavings || 0);
+  let cumulativeWeddingExpense = 0;
+
+  return monthKeys.map((monthKey) => {
+    const breakdown: Array<{ item: WeddingExpenseItem; amount: number }> = [];
+    let weddingExpense = 0;
+
+    items.forEach((item) => {
+      const amount = getItemAmountForMonth(item, monthKey);
+      if (amount > 0) {
+        weddingExpense += amount;
+        breakdown.push({ item, amount });
+      }
+    });
+
+    const livingExpense = Math.max(0, Math.round(settings.monthlyLivingExpense || 0));
+    const totalExpense = weddingExpense + livingExpense;
+
+    const husbandIncome =
+      Math.max(0, Math.round(settings.husbandSalary || 0)) +
+      Math.max(0, Math.round(settings.husbandOtherIncome || 0));
+    const wifeIncome =
+      Math.max(0, Math.round(settings.wifeSalary || 0)) +
+      Math.max(0, Math.round(settings.wifeOtherIncome || 0));
+    const giftIncome = getGiftIncomeForMonth(settings, monthKey);
+    const totalIncome = husbandIncome + wifeIncome + giftIncome;
+
+    const netCashflow = totalIncome - totalExpense;
+    cumulativeBalance += netCashflow;
+    cumulativeWeddingExpense += weddingExpense;
+
+    const [y, m] = monthKey.split('-');
+    return {
+      monthKey,
+      label: `${y.slice(2)}.${m}`,
+      fullLabel: `${y}년 ${Number(m)}월`,
+      weddingExpense,
+      livingExpense,
+      totalExpense,
+      husbandIncome,
+      wifeIncome,
+      giftIncome,
+      totalIncome,
+      netCashflow,
+      cumulativeBalance,
+      cumulativeWeddingExpense,
+      breakdown: breakdown.sort((a, b) => b.amount - a.amount),
+    };
+  });
+}
+
+export function formatNum(amount: number): string {
+  return Math.round(amount).toLocaleString('ko-KR');
+}
+
+export function formatWon(amount: number): string {
+  return `${Math.round(amount).toLocaleString('ko-KR')}원`;
+}
+
+export function formatCompactKRW(amount: number): string {
+  const abs = Math.abs(Math.round(amount));
+  const sign = amount < 0 ? '-' : '';
+  if (abs === 0) return '0원';
+  if (abs >= 100000000) {
+    const eok = Math.floor(abs / 100000000);
+    const man = Math.round((abs % 100000000) / 10000);
+    return man > 0
+      ? `${sign}${eok}억 ${man.toLocaleString('ko-KR')}만원`
+      : `${sign}${eok}억원`;
+  }
+  if (abs >= 10000) {
+    const man = Math.round(abs / 10000);
+    return `${sign}${man.toLocaleString('ko-KR')}만원`;
+  }
+  return `${sign}${abs.toLocaleString('ko-KR')}원`;
+}
+
+export function formatMonthKorean(monthKey: string): string {
+  const [y, m] = monthKey.split('-');
+  if (!y || !m) return monthKey;
+  return `${y}년 ${Number(m)}월`;
+}
+
+export function getDDayInfo(weddingDate: string): { label: string; daysRemaining: number } {
+  if (!weddingDate) return { label: '일정 미정', daysRemaining: 0 };
+  const today = new Date();
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const [y, m, d] = weddingDate.split('-').map(Number);
+  const target = new Date(y, m - 1, d);
+  const diffDays = Math.round((target.getTime() - startOfToday.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return { label: 'D-Day', daysRemaining: 0 };
+  if (diffDays > 0) return { label: `D-${diffDays}`, daysRemaining: diffDays };
+  return { label: `D+${Math.abs(diffDays)}`, daysRemaining: diffDays };
+}

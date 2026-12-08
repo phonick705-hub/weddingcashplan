@@ -1,0 +1,308 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isEmailVerified() {
+      return isSignedIn() &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+
+    function currentUserEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isPlannerOwner(data) {
+      return isEmailVerified() && data.ownerUid == request.auth.uid;
+    }
+
+    function isPlannerMember(data) {
+      return isEmailVerified() && (
+        data.ownerUid == request.auth.uid ||
+        (data.memberEmails is list && currentUserEmail() in data.memberEmails)
+      );
+    }
+
+    function isValidMemberEmails(listVal, ownerEmail) {
+      return listVal is list &&
+        listVal.size() >= 1 &&
+        listVal.size() <= 10 &&
+        listVal[0] is string &&
+        ownerEmail in listVal;
+    }
+
+    function isValidCategoryBudgets(budgets) {
+      return budgets is map &&
+        budgets.keys().hasAll([
+          '웨딩홀',
+          '스드메·본식',
+          '예물·예복·혼주',
+          '신혼여행',
+          '혼수(가전·가구)',
+          '청첩장·모임'
+        ]) &&
+        budgets.keys().hasOnly([
+          '웨딩홀',
+          '스드메·본식',
+          '예물·예복·혼주',
+          '신혼여행',
+          '혼수(가전·가구)',
+          '청첩장·모임'
+        ]) &&
+        budgets['웨딩홀'] is number && budgets['웨딩홀'] >= 0 &&
+        budgets['스드메·본식'] is number && budgets['스드메·본식'] >= 0 &&
+        budgets['예물·예복·혼주'] is number && budgets['예물·예복·혼주'] >= 0 &&
+        budgets['신혼여행'] is number && budgets['신혼여행'] >= 0 &&
+        budgets['혼수(가전·가구)'] is number && budgets['혼수(가전·가구)'] >= 0 &&
+        budgets['청첩장·모임'] is number && budgets['청첩장·모임'] >= 0;
+    }
+
+    function isValidPlanner(data) {
+      return data.keys().hasAll([
+        'ownerUid',
+        'ownerEmail',
+        'memberEmails',
+        'coupleTitle',
+        'weddingDate',
+        'timelineStart',
+        'timelineEnd',
+        'initialSavings',
+        'monthlyLivingExpense',
+        'husbandSalary',
+        'husbandOtherIncome',
+        'wifeSalary',
+        'wifeOtherIncome',
+        'weddingGiftAmount',
+        'weddingGiftMonth',
+        'weddingGiftInstallments',
+        'categoryBudgets',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerUid',
+        'ownerEmail',
+        'memberEmails',
+        'coupleTitle',
+        'weddingDate',
+        'timelineStart',
+        'timelineEnd',
+        'initialSavings',
+        'monthlyLivingExpense',
+        'husbandSalary',
+        'husbandOtherIncome',
+        'wifeSalary',
+        'wifeOtherIncome',
+        'weddingGiftAmount',
+        'weddingGiftMonth',
+        'weddingGiftInstallments',
+        'categoryBudgets',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+      data.ownerEmail is string && data.ownerEmail.size() >= 3 && data.ownerEmail.size() <= 254 &&
+      isValidMemberEmails(data.memberEmails, data.ownerEmail) &&
+      data.coupleTitle is string && data.coupleTitle.size() >= 1 && data.coupleTitle.size() <= 100 &&
+      data.weddingDate is string && data.weddingDate.size() <= 10 && data.weddingDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$') &&
+      data.timelineStart is string && data.timelineStart.size() == 7 && data.timelineStart.matches('^\\d{4}-\\d{2}$') &&
+      data.timelineEnd is string && data.timelineEnd.size() == 7 && data.timelineEnd.matches('^\\d{4}-\\d{2}$') &&
+      data.initialSavings is number && data.initialSavings >= 0 &&
+      data.monthlyLivingExpense is number && data.monthlyLivingExpense >= 0 &&
+      data.husbandSalary is number && data.husbandSalary >= 0 &&
+      data.husbandOtherIncome is number && data.husbandOtherIncome >= 0 &&
+      data.wifeSalary is number && data.wifeSalary >= 0 &&
+      data.wifeOtherIncome is number && data.wifeOtherIncome >= 0 &&
+      data.weddingGiftAmount is number && data.weddingGiftAmount >= 0 &&
+      data.weddingGiftMonth is string && data.weddingGiftMonth.size() <= 7 && data.weddingGiftMonth.matches('^(\\d{4}-\\d{2})?$') &&
+      data.weddingGiftInstallments is number && data.weddingGiftInstallments >= 1 && data.weddingGiftInstallments <= 12 &&
+      isValidCategoryBudgets(data.categoryBudgets) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidExpenseItem(data) {
+      return data.keys().hasAll([
+        'name',
+        'category',
+        'paymentMethod',
+        'isInstallment',
+        'installments',
+        'cashReceipt',
+        'totalCost',
+        'startMonth',
+        'dueDate',
+        'completed',
+        'notes',
+        'updatedBy',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'name',
+        'category',
+        'paymentMethod',
+        'isInstallment',
+        'installments',
+        'cashReceipt',
+        'totalCost',
+        'startMonth',
+        'monthlyOverrides',
+        'dueDate',
+        'completed',
+        'notes',
+        'updatedBy',
+        'updatedAt'
+      ]) &&
+      data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+      data.category in [
+        '웨딩홀',
+        '스드메·본식',
+        '예물·예복·혼주',
+        '신혼여행',
+        '혼수(가전·가구)',
+        '청첩장·모임'
+      ] &&
+      data.paymentMethod in ['card', 'cash'] &&
+      data.isInstallment is bool &&
+      data.installments is number && data.installments >= 1 && data.installments <= 36 &&
+      data.cashReceipt is bool &&
+      data.totalCost is number && data.totalCost >= 0 &&
+      data.startMonth is string && data.startMonth.size() <= 7 && data.startMonth.matches('^(\\d{4}-\\d{2})?$') &&
+      (!('monthlyOverrides' in data) || (data.monthlyOverrides is map && data.monthlyOverrides.keys().size() <= 60)) &&
+      data.dueDate is string && data.dueDate.size() <= 10 && data.dueDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$') &&
+      data.completed is bool &&
+      data.notes is string && data.notes.size() <= 500 &&
+      data.updatedBy is string && data.updatedBy == request.auth.uid &&
+      data.updatedAt is timestamp;
+    }
+
+    match /planners/{plannerId} {
+      allow get: if isValidId(plannerId) && isPlannerMember(existing());
+      allow list: if isEmailVerified() && (currentUserEmail() in existing().memberEmails);
+
+      allow create: if isValidId(plannerId) &&
+        isEmailVerified() &&
+        isValidPlanner(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().ownerEmail == currentUserEmail() &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(plannerId) &&
+        isEmailVerified() &&
+        isValidPlanner(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Owner updates planner settings and/or co-manager memberEmails
+          (isPlannerOwner(existing()) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberEmails',
+            'coupleTitle',
+            'weddingDate',
+            'timelineStart',
+            'timelineEnd',
+            'initialSavings',
+            'monthlyLivingExpense',
+            'husbandSalary',
+            'husbandOtherIncome',
+            'wifeSalary',
+            'wifeOtherIncome',
+            'weddingGiftAmount',
+            'weddingGiftMonth',
+            'weddingGiftInstallments',
+            'categoryBudgets',
+            'updatedAt'
+          ])) ||
+          // Action 2: Co-manager updates financial settings only (cannot alter memberEmails or owner fields)
+          (isPlannerMember(existing()) && incoming().diff(existing()).affectedKeys().hasOnly([
+            'coupleTitle',
+            'weddingDate',
+            'timelineStart',
+            'timelineEnd',
+            'initialSavings',
+            'monthlyLivingExpense',
+            'husbandSalary',
+            'husbandOtherIncome',
+            'wifeSalary',
+            'wifeOtherIncome',
+            'weddingGiftAmount',
+            'weddingGiftMonth',
+            'weddingGiftInstallments',
+            'categoryBudgets',
+            'updatedAt'
+          ]))
+        );
+
+      allow delete: if isValidId(plannerId) && isPlannerOwner(existing());
+
+      match /items/{itemId} {
+        function parentPlanner() {
+          return get(/databases/$(database)/documents/planners/$(plannerId)).data;
+        }
+
+        function isParentMember() {
+          return isEmailVerified() &&
+            exists(/databases/$(database)/documents/planners/$(plannerId)) &&
+            (
+              parentPlanner().ownerUid == request.auth.uid ||
+              (parentPlanner().memberEmails is list && currentUserEmail() in parentPlanner().memberEmails)
+            );
+        }
+
+        allow get: if isValidId(plannerId) && isValidId(itemId) && isParentMember();
+        allow list: if isValidId(plannerId) && isParentMember();
+
+        allow create: if isValidId(plannerId) &&
+          isValidId(itemId) &&
+          isParentMember() &&
+          isValidExpenseItem(incoming()) &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isValidId(plannerId) &&
+          isValidId(itemId) &&
+          isParentMember() &&
+          isValidExpenseItem(incoming()) &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'category',
+            'paymentMethod',
+            'isInstallment',
+            'installments',
+            'cashReceipt',
+            'totalCost',
+            'startMonth',
+            'monthlyOverrides',
+            'dueDate',
+            'completed',
+            'notes',
+            'updatedBy',
+            'updatedAt'
+          ]);
+
+        allow delete: if isValidId(plannerId) && isValidId(itemId) && isParentMember();
+      }
+    }
+  }
+}

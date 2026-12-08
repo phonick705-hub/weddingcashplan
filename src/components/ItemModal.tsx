@@ -1,0 +1,449 @@
+import React, { useEffect, useState } from 'react';
+import { PaymentMethod, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
+import { WEDDING_CATEGORIES } from '../data/initialData';
+import { formatCompactKRW, formatMonthKorean, formatWon } from '../utils/calculations';
+import { X } from 'lucide-react';
+
+interface ItemModalProps {
+  isOpen: boolean;
+  editingItem: WeddingExpenseItem | null;
+  defaultCategory?: WeddingCategory;
+  defaultStartMonth?: string;
+  onClose: () => void;
+  onSave: (item: Omit<WeddingExpenseItem, 'id'>, existingId?: string) => void;
+}
+
+export const ItemModal: React.FC<ItemModalProps> = ({
+  isOpen,
+  editingItem,
+  defaultCategory = '웨딩홀',
+  defaultStartMonth = '2026-11',
+  onClose,
+  onSave,
+}) => {
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState<WeddingCategory>(defaultCategory);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
+  const [isInstallment, setIsInstallment] = useState(false);
+  const [installments, setInstallments] = useState('3');
+  const [cashReceipt, setCashReceipt] = useState(false);
+  const [totalCost, setTotalCost] = useState('0');
+  const [startMonth, setStartMonth] = useState(defaultStartMonth);
+  const [dueDate, setDueDate] = useState('');
+  const [completed, setCompleted] = useState(false);
+  const [notes, setNotes] = useState('');
+  const [clearOverrides, setClearOverrides] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError('');
+    setClearOverrides(false);
+    if (editingItem) {
+      setName(editingItem.name);
+      setCategory(editingItem.category);
+      setPaymentMethod(editingItem.paymentMethod || 'card');
+      setIsInstallment(Boolean(editingItem.isInstallment));
+      setInstallments(String(Math.max(2, editingItem.installments || 3)));
+      setCashReceipt(Boolean(editingItem.cashReceipt));
+      setTotalCost(String(editingItem.totalCost || 0));
+      setStartMonth(editingItem.startMonth || defaultStartMonth);
+      setDueDate(editingItem.dueDate || '');
+      setCompleted(editingItem.completed);
+      setNotes(editingItem.notes || '');
+    } else {
+      setName('');
+      setCategory(defaultCategory);
+      setPaymentMethod('card');
+      setIsInstallment(false);
+      setInstallments('3');
+      setCashReceipt(false);
+      setTotalCost('0');
+      setStartMonth(defaultStartMonth);
+      setDueDate('');
+      setCompleted(false);
+      setNotes('');
+    }
+  }, [isOpen, editingItem, defaultCategory, defaultStartMonth]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onClose]);
+
+  if (!isOpen) return null;
+
+  const costNum = Math.max(0, Math.round(Number(totalCost) || 0));
+  const instNum =
+    paymentMethod === 'card' && isInstallment
+      ? Math.max(2, Math.min(36, Math.round(Number(installments) || 2)))
+      : 1;
+  const monthlyPayment = Math.round(costNum / instNum);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError('항목 이름을 입력해 주세요.');
+      return;
+    }
+
+    const keepOverrides =
+      editingItem?.monthlyOverrides &&
+      !clearOverrides &&
+      costNum === editingItem.totalCost &&
+      startMonth === editingItem.startMonth &&
+      paymentMethod === editingItem.paymentMethod &&
+      isInstallment === editingItem.isInstallment &&
+      instNum === editingItem.installments
+        ? editingItem.monthlyOverrides
+        : undefined;
+
+    onSave(
+      {
+        name: trimmed,
+        category,
+        paymentMethod,
+        isInstallment: paymentMethod === 'card' ? isInstallment : false,
+        installments: instNum,
+        cashReceipt: paymentMethod === 'cash' ? cashReceipt : false,
+        totalCost: costNum,
+        startMonth,
+        monthlyOverrides: keepOverrides,
+        dueDate,
+        completed,
+        notes: notes.trim(),
+      },
+      editingItem?.id
+    );
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/45 backdrop-blur-[1px]"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="item-modal-title"
+    >
+      <div
+        className="w-full max-w-lg bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+          <h3 id="item-modal-title" className="text-base font-semibold text-slate-900">
+            {editingItem ? '지출 항목 · 결제 조건 수정' : '새 결혼 지출 · 일정 추가'}
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="닫기"
+            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-lg"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+          {error && (
+            <div className="px-3.5 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg">
+              {error}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label htmlFor="modal-name" className="block text-xs font-medium text-slate-700 mb-1.5">
+                항목명
+              </label>
+              <input
+                id="modal-name"
+                type="text"
+                autoFocus
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="예: 본식 DVD, 폐백, 가전"
+                className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="modal-category" className="block text-xs font-medium text-slate-700 mb-1.5">
+                카테고리
+              </label>
+              <select
+                id="modal-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as WeddingCategory)}
+                className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+              >
+                {WEDDING_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {/* Total Cost */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="modal-cost" className="text-xs font-medium text-slate-700">
+                총비용 (원)
+              </label>
+              <span className="text-xs font-mono text-emerald-700 tabular-nums">
+                {formatCompactKRW(costNum)}
+              </span>
+            </div>
+            <input
+              id="modal-cost"
+              type="number"
+              min={0}
+              step={10000}
+              value={totalCost}
+              onChange={(e) => setTotalCost(e.target.value)}
+              className="w-full px-3.5 py-2 text-sm font-mono tabular-nums bg-amber-50/40 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+            />
+          </div>
+
+          {/* Payment Method: Card vs Cash */}
+          <div>
+            <span className="block text-xs font-medium text-slate-700 mb-1.5">결제 수단</span>
+            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('card')}
+                className={`py-2 text-xs font-medium rounded-md transition-colors ${
+                  paymentMethod === 'card'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                카드 결제
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('cash')}
+                className={`py-2 text-xs font-medium rounded-md transition-colors ${
+                  paymentMethod === 'cash'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                현금 / 계좌이체
+              </button>
+            </div>
+          </div>
+
+          {/* Conditional Card Options vs Cash Options */}
+          {paymentMethod === 'card' ? (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-xs font-medium text-slate-700">할부 여부</span>
+                <div className="inline-flex items-center gap-1 p-0.5 bg-slate-200/70 rounded-md">
+                  <button
+                    type="button"
+                    onClick={() => setIsInstallment(false)}
+                    className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+                      !isInstallment ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    일시불
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsInstallment(true)}
+                    className={`px-3 py-1 text-xs font-medium rounded transition-colors ${
+                      isInstallment ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                    }`}
+                  >
+                    할부
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="modal-start-month"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    {isInstallment ? '할부 시작 월' : '결제 월'}
+                  </label>
+                  <input
+                    id="modal-start-month"
+                    type="month"
+                    value={startMonth}
+                    onChange={(e) => setStartMonth(e.target.value)}
+                    className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+                  />
+                </div>
+
+                {isInstallment && (
+                  <div>
+                    <label
+                      htmlFor="modal-installments"
+                      className="block text-xs font-medium text-slate-700 mb-1"
+                    >
+                      할부 개월 수
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        id="modal-installments"
+                        type="number"
+                        min={2}
+                        max={36}
+                        value={installments}
+                        onChange={(e) => setInstallments(e.target.value)}
+                        className="w-full px-3 py-1.5 text-sm font-mono tabular-nums bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+                      />
+                      {[3, 6, 12].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setInstallments(String(preset))}
+                          className={`px-2 py-1.5 text-[11px] font-mono rounded border shrink-0 ${
+                            Number(installments) === preset
+                              ? 'bg-[#1B4D3E] text-white border-[#1B4D3E]'
+                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {preset}m
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="text-xs text-slate-600 pt-1 border-t border-slate-200/80 tabular-nums">
+                {startMonth ? formatMonthKorean(startMonth) : '시작 월 미지정'} 기준{' '}
+                {isInstallment ? (
+                  <>
+                    <strong>{instNum}개월</strong> 동안 매월{' '}
+                    <strong className="text-[#1B4D3E] font-mono">{formatWon(monthlyPayment)}</strong>
+                    씩 시트에 반영됩니다.
+                  </>
+                ) : (
+                  <>
+                    일시불 <strong className="text-[#1B4D3E] font-mono">{formatWon(costNum)}</strong>
+                    이 반영됩니다.
+                  </>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div>
+                  <label
+                    htmlFor="modal-cash-month"
+                    className="block text-xs font-medium text-slate-700 mb-1"
+                  >
+                    현금 지출 월
+                  </label>
+                  <input
+                    id="modal-cash-month"
+                    type="month"
+                    value={startMonth}
+                    onChange={(e) => setStartMonth(e.target.value)}
+                    className="w-full px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2.5 py-2 px-3 bg-white border border-slate-200 rounded-lg cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={cashReceipt}
+                    onChange={(e) => setCashReceipt(e.target.checked)}
+                    className="w-4 h-4 accent-[#1B4D3E] rounded"
+                  />
+                  <span className="text-xs font-medium text-slate-800">현금영수증 발행 여부</span>
+                </label>
+              </div>
+
+              <div className="text-xs text-slate-600 pt-1 border-t border-slate-200/80 tabular-nums">
+                {startMonth ? formatMonthKorean(startMonth) : '지출 월 미지정'}에 현금{' '}
+                <strong className="text-[#1B4D3E] font-mono">{formatWon(costNum)}</strong> 지출 (
+                {cashReceipt ? '현금영수증 발행' : '현금영수증 미발행'})
+              </div>
+            </div>
+          )}
+
+          {editingItem?.monthlyOverrides && Object.keys(editingItem.monthlyOverrides).length > 0 && (
+            <label className="flex items-center gap-2 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={clearOverrides}
+                onChange={(e) => setClearOverrides(e.target.checked)}
+                className="accent-[#1B4D3E]"
+              />
+              <span>현재 월별 수동 분할이 적용되어 있습니다. 위 결제 조건대로 다시 계산하기</span>
+            </label>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+            <div>
+              <label htmlFor="modal-due" className="block text-xs font-medium text-slate-700 mb-1.5">
+                준비 일정 기한 (선택)
+              </label>
+              <input
+                id="modal-due"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="w-full px-3.5 py-2 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+              />
+            </div>
+
+            <label className="flex items-center gap-2.5 py-2.5 px-3 bg-slate-50 border border-slate-200 rounded-lg cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={completed}
+                onChange={(e) => setCompleted(e.target.checked)}
+                className="w-4 h-4 accent-[#1B4D3E] rounded"
+              />
+              <span className="text-xs font-medium text-slate-700">준비 완료 체크</span>
+            </label>
+          </div>
+
+          <div>
+            <label htmlFor="modal-notes" className="block text-xs font-medium text-slate-700 mb-1.5">
+              메모 (계약 조건 · 업체명 등)
+            </label>
+            <textarea
+              id="modal-notes"
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="계약금, 잔금 조건, 특이사항 등을 메모하세요."
+              className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E] resize-none"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg"
+            >
+              취소
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#153D31] rounded-lg"
+            >
+              {editingItem ? '변경사항 저장' : '항목 추가'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};

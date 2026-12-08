@@ -1,0 +1,229 @@
+{
+  "entities": {
+    "WeddingPlanner": {
+      "title": "WeddingPlanner",
+      "description": "Shared wedding budget & cashflow planner workspace owned by a user and optionally shared with co-managers.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Firebase Auth UID of the planner creator."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254,
+          "description": "Verified lowercase email address of the planner creator."
+        },
+        "memberEmails": {
+          "type": "array",
+          "description": "Bounded list (max 10) of lowercase Google emails granted access, always including ownerEmail."
+        },
+        "coupleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display title of the wedding planner."
+        },
+        "weddingDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+          "description": "Target wedding date in YYYY-MM-DD format."
+        },
+        "timelineStart": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$",
+          "description": "Start month of the cashflow ledger (YYYY-MM)."
+        },
+        "timelineEnd": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^\\d{4}-\\d{2}$",
+          "description": "End month of the cashflow ledger (YYYY-MM)."
+        },
+        "initialSavings": {
+          "type": "number",
+          "description": "Starting combined savings in KRW."
+        },
+        "monthlyLivingExpense": {
+          "type": "number",
+          "description": "Fixed monthly living expense in KRW."
+        },
+        "husbandSalary": {
+          "type": "number",
+          "description": "Monthly husband salary in KRW."
+        },
+        "husbandOtherIncome": {
+          "type": "number",
+          "description": "Monthly husband other income in KRW."
+        },
+        "wifeSalary": {
+          "type": "number",
+          "description": "Monthly wife salary in KRW."
+        },
+        "wifeOtherIncome": {
+          "type": "number",
+          "description": "Monthly wife other income in KRW."
+        },
+        "weddingGiftAmount": {
+          "type": "number",
+          "description": "Expected wedding monetary gifts in KRW."
+        },
+        "weddingGiftMonth": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^(\\d{4}-\\d{2})?$",
+          "description": "Month when wedding gifts arrive (YYYY-MM)."
+        },
+        "weddingGiftInstallments": {
+          "type": "number",
+          "description": "Number of months over which wedding gifts arrive."
+        },
+        "categoryBudgets": {
+          "type": "object",
+          "description": "Map of WeddingCategory keys to target KRW budget amounts."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when planner was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when planner was last updated."
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerEmail",
+        "memberEmails",
+        "coupleTitle",
+        "weddingDate",
+        "timelineStart",
+        "timelineEnd",
+        "initialSavings",
+        "monthlyLivingExpense",
+        "husbandSalary",
+        "husbandOtherIncome",
+        "wifeSalary",
+        "wifeOtherIncome",
+        "weddingGiftAmount",
+        "weddingGiftMonth",
+        "weddingGiftInstallments",
+        "categoryBudgets",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeddingExpenseItem": {
+      "title": "WeddingExpenseItem",
+      "description": "An individual wedding preparation expense & checklist entry belonging to a planner.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Item title."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "웨딩홀",
+            "스드메·본식",
+            "예물·예복·혼주",
+            "신혼여행",
+            "혼수(가전·가구)",
+            "청첩장·모임"
+          ],
+          "description": "Wedding expense category."
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["card", "cash"],
+          "description": "Payment method: card or cash."
+        },
+        "isInstallment": {
+          "type": "boolean",
+          "description": "Whether card payment uses installments."
+        },
+        "installments": {
+          "type": "number",
+          "description": "Number of installment months (1 to 36)."
+        },
+        "cashReceipt": {
+          "type": "boolean",
+          "description": "Whether a cash receipt is issued for cash payments."
+        },
+        "totalCost": {
+          "type": "number",
+          "description": "Total cost in KRW (>= 0)."
+        },
+        "startMonth": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^(\\d{4}-\\d{2})?$",
+          "description": "Start month of expense (YYYY-MM)."
+        },
+        "monthlyOverrides": {
+          "type": "object",
+          "description": "Optional per-month KRW override map."
+        },
+        "dueDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^(\\d{4}-\\d{2}-\\d{2})?$",
+          "description": "Target schedule date (YYYY-MM-DD)."
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Checklist completion flag."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional vendor or contract notes."
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the member who last wrote this item."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update."
+        }
+      },
+      "required": [
+        "name",
+        "category",
+        "paymentMethod",
+        "isInstallment",
+        "installments",
+        "cashReceipt",
+        "totalCost",
+        "startMonth",
+        "dueDate",
+        "completed",
+        "notes",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/planners/{plannerId}": {
+      "schema": { "$ref": "#/entities/WeddingPlanner" },
+      "description": "Wedding planner workspace documents accessible to the owner and invited co-managers."
+    },
+    "/planners/{plannerId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/WeddingExpenseItem" },
+      "description": "Subcollection of wedding expense & checklist items scoped to a planner."
+    }
+  }
+}
