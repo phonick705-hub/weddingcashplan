@@ -41,7 +41,7 @@ export function getEffectiveInstallments(item: WeddingExpenseItem): number {
 }
 
 export function getMonthlyPaymentPreview(item: WeddingExpenseItem): number {
-  const total = Math.max(0, Math.round(item.totalCost || 0));
+  const total = Math.round(item.totalCost || 0);
   if (total === 0) return 0;
   const count = getEffectiveInstallments(item);
   return Math.round(total / count);
@@ -50,23 +50,24 @@ export function getMonthlyPaymentPreview(item: WeddingExpenseItem): number {
 /**
  * Computes the payment amount for an item in a specific YYYY-MM month.
  * Respects per-month manual overrides if set; otherwise splits totalCost across effective installments.
+ * Supports negative values for points or discount deductions.
  */
 export function getItemAmountForMonth(item: WeddingExpenseItem, monthKey: string): number {
   if (
     item.monthlyOverrides &&
     Object.prototype.hasOwnProperty.call(item.monthlyOverrides, monthKey)
   ) {
-    return Math.max(0, Math.round(item.monthlyOverrides[monthKey] || 0));
+    return Math.round(item.monthlyOverrides[monthKey] || 0);
   }
 
-  const total = Math.max(0, Math.round(item.totalCost || 0));
+  const total = Math.round(item.totalCost || 0);
   const count = getEffectiveInstallments(item);
   if (total === 0 || !item.startMonth) return 0;
 
   const offset = diffMonths(item.startMonth, monthKey);
   if (offset < 0 || offset >= count) return 0;
 
-  const base = Math.floor(total / count);
+  const base = Math.trunc(total / count);
   const remainder = total - base * count;
   return offset === 0 ? base + remainder : base;
 }
@@ -98,7 +99,7 @@ export function computeMonthlyCashflow(
 
     items.forEach((item) => {
       const amount = getItemAmountForMonth(item, monthKey);
-      if (amount > 0) {
+      if (amount !== 0) {
         weddingExpense += amount;
         breakdown.push({ item, amount });
       }

@@ -509,8 +509,17 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                       )}
                     </td>
 
-                    <td className="py-3.5 px-3 align-top text-right whitespace-nowrap font-mono text-xs sm:text-sm font-semibold text-slate-900 tabular-nums">
+                    <td
+                      className={`py-3.5 px-3 align-top text-right whitespace-nowrap font-mono text-xs sm:text-sm font-semibold tabular-nums ${
+                        item.totalCost < 0 ? 'text-emerald-700' : 'text-slate-900'
+                      }`}
+                    >
                       {formatWon(item.totalCost)}
+                      {item.totalCost < 0 && (
+                        <div className="text-[10px] font-sans font-medium text-emerald-600">
+                          포인트·할인 차감
+                        </div>
+                      )}
                     </td>
 
                     <td className="py-3.5 pl-3 pr-5 align-top text-right whitespace-nowrap">

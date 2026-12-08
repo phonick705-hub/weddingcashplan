@@ -189,7 +189,7 @@ service cloud.firestore {
       data.isInstallment is bool &&
       data.installments is number && data.installments >= 1 && data.installments <= 36 &&
       data.cashReceipt is bool &&
-      data.totalCost is number && data.totalCost >= 0 &&
+      data.totalCost is number && data.totalCost >= -1000000000 && data.totalCost <= 10000000000 &&
       data.startMonth is string && data.startMonth.size() <= 7 && data.startMonth.matches('^(\\d{4}-\\d{2})?$') &&
       (!('monthlyOverrides' in data) || (data.monthlyOverrides is map && data.monthlyOverrides.keys().size() <= 60)) &&
       data.dueDate is string && data.dueDate.size() <= 10 && data.dueDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$') &&

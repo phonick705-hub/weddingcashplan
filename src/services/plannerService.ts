@@ -105,7 +105,10 @@ function sanitizeExpenseItem(item: WeddingExpenseItem, userUid: string) {
       .slice(0, 60)
       .forEach(([k, v]) => {
         if (/^\d{4}-\d{2}$/.test(k)) {
-          cleanOverrides[k] = Math.max(0, Math.round(Number(v) || 0));
+          cleanOverrides[k] = Math.max(
+            -1000000000,
+            Math.min(10000000000, Math.round(Number(v) || 0))
+          );
         }
       });
   }
@@ -120,7 +123,10 @@ function sanitizeExpenseItem(item: WeddingExpenseItem, userUid: string) {
         ? Math.max(2, Math.min(36, Math.round(Number(item.installments) || 2)))
         : 1,
     cashReceipt: item.paymentMethod === 'cash' ? Boolean(item.cashReceipt) : false,
-    totalCost: Math.max(0, Math.round(Number(item.totalCost) || 0)),
+    totalCost: Math.max(
+      -1000000000,
+      Math.min(10000000000, Math.round(Number(item.totalCost) || 0))
+    ),
     startMonth: /^\d{4}-\d{2}$/.test(item.startMonth || '') ? item.startMonth : '',
     dueDate: /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate || '') ? item.dueDate : '',
     completed: Boolean(item.completed),

@@ -87,9 +87,12 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
   const jointTotal = items
     .filter((i) => !i.payer || i.payer === 'joint')
     .reduce((s, i) => s + i.totalCost, 0);
-  const groomShare = totalWeddingCost > 0 ? (groomTotal / totalWeddingCost) * 100 : 0;
-  const brideShare = totalWeddingCost > 0 ? (brideTotal / totalWeddingCost) * 100 : 0;
-  const jointShare = totalWeddingCost > 0 ? (jointTotal / totalWeddingCost) * 100 : 0;
+  const groomShare = totalWeddingCost > 0 ? Math.max(0, (groomTotal / totalWeddingCost) * 100) : 0;
+  const brideShare = totalWeddingCost > 0 ? Math.max(0, (brideTotal / totalWeddingCost) * 100) : 0;
+  const jointShare = totalWeddingCost > 0 ? Math.max(0, (jointTotal / totalWeddingCost) * 100) : 0;
+
+  const discountItems = items.filter((i) => i.totalCost < 0);
+  const discountTotal = discountItems.reduce((s, i) => s + i.totalCost, 0);
 
   return (
     <div className="space-y-6">
@@ -269,6 +272,11 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
                 </span>
                 <span>현금영수증 발행 {formatCompactKRW(cashReceiptIssuedTotal)}</span>
               </div>
+              {discountItems.length > 0 && (
+                <div className="mt-2 text-xs font-medium text-emerald-700 tabular-nums">
+                  포인트·할인 차감 ({discountItems.length}건): {formatCompactKRW(discountTotal)} 절감 반영됨
+                </div>
+              )}
             </div>
 
             <div className="py-4">

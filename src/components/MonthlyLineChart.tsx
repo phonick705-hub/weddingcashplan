@@ -448,7 +448,13 @@ export const MonthlyLineChart: React.FC<MonthlyLineChartProps> = ({
                   className="inline-flex items-center gap-1.5 text-slate-700 hover:text-[#1B4D3E] tabular-nums"
                 >
                   <span className="font-medium">{item.name}</span>
-                  <span className="font-mono text-slate-500">{formatCompactKRW(amount)}</span>
+                  <span
+                    className={`font-mono ${
+                      amount < 0 ? 'text-emerald-700 font-semibold' : 'text-slate-500'
+                    }`}
+                  >
+                    {formatCompactKRW(amount)}
+                  </span>
                 </button>
               ))}
             </div>

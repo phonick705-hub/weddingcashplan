@@ -36,7 +36,7 @@ interface SpreadsheetLedgerProps {
   onUpdateItem: (id: string, patch: Partial<WeddingExpenseItem>) => void;
   onEditItemModal: (item: WeddingExpenseItem) => void;
   onDeleteItem: (id: string) => void;
-  onAddItemModal: () => void;
+  onAddItemModal: (preset?: { groupName?: string; isDiscount?: boolean }) => void;
   onUpdateSettings: (patch: Partial<CashflowSettings>) => void;
   onSetZeroSheet: () => Promise<void> | void;
   onRestoreSample: () => Promise<void> | void;
@@ -46,10 +46,27 @@ interface SpreadsheetLedgerProps {
   ) => Promise<void> | void;
 }
 
+function sanitizeSignedNumericDraft(raw: string, allowNegative: boolean): string {
+  if (!allowNegative) return raw.replace(/[^0-9]/g, '');
+  const trimmed = raw.trim();
+  const hasMinus = trimmed.startsWith('-');
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  return hasMinus ? `-${digits}` : digits;
+}
+
+function parseSignedInt(raw: string, allowNegative: boolean): number {
+  const cleaned = raw.replace(/,/g, '').trim();
+  if (cleaned === '-' || cleaned === '') return 0;
+  const num = Math.round(Number(cleaned) || 0);
+  if (!allowNegative) return Math.max(0, num);
+  return Math.max(-1000000000, Math.min(10000000000, num));
+}
+
 interface NumberInputCellProps {
   value: number;
   onCommit: (next: number) => void;
   ariaLabel: string;
+  allowNegative?: boolean;
   className?: string;
 }
 
@@ -57,6 +74,7 @@ const NumberInputCell: React.FC<NumberInputCellProps> = ({
   value,
   onCommit,
   ariaLabel,
+  allowNegative = false,
   className = '',
 }) => {
   const [focused, setFocused] = useState(false);
@@ -69,7 +87,7 @@ const NumberInputCell: React.FC<NumberInputCellProps> = ({
 
   const handleBlur = () => {
     setFocused(false);
-    const parsed = Math.max(0, Math.round(Number(draft.replace(/,/g, '')) || 0));
+    const parsed = parseSignedInt(draft, allowNegative);
     if (parsed !== value) {
       onCommit(parsed);
     }
@@ -78,11 +96,11 @@ const NumberInputCell: React.FC<NumberInputCellProps> = ({
   return (
     <input
       type="text"
-      inputMode="numeric"
+      inputMode="text"
       aria-label={ariaLabel}
       value={focused ? draft : formatNum(value)}
       onFocus={handleFocus}
-      onChange={(e) => setDraft(e.target.value.replace(/[^0-9]/g, ''))}
+      onChange={(e) => setDraft(sanitizeSignedNumericDraft(e.target.value, allowNegative))}
       onBlur={handleBlur}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -367,7 +385,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
       return;
     }
 
-    const parsed = Math.max(0, Math.round(Number(editingCell.value.replace(/,/g, '')) || 0));
+    const parsed = parseSignedInt(editingCell.value, true);
     const nextOverrides = { ...(item.monthlyOverrides || {}), [editingCell.monthKey]: parsed };
     const monthSum = monthKeys.reduce((acc, mk) => {
       if (Object.prototype.hasOwnProperty.call(nextOverrides, mk)) {
@@ -727,7 +745,16 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
           <button
             type="button"
-            onClick={onAddItemModal}
+            onClick={() => onAddItemModal({ isDiscount: true })}
+            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            포인트·할인 (-)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onAddItemModal()}
             className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#153D31] rounded-lg transition-colors whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -1077,8 +1104,20 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                                 </div>
                               )}
                             </div>
-                            <div className="text-[10px] text-slate-500 font-mono tabular-nums leading-tight">
-                              {run.span}건 · {formatCompactKRW(run.groupTotalCost)}
+                            <div className="flex items-center justify-between gap-1 text-[10px] text-slate-500 font-mono tabular-nums leading-tight">
+                              <span>
+                                {run.span}건 · {formatCompactKRW(run.groupTotalCost)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onAddItemModal({ groupName: run.groupName, isDiscount: true })
+                                }
+                                title={`${run.groupName} 그룹에 포인트·할인 차감 추가`}
+                                className="opacity-0 group-hover/grp:opacity-100 transition-opacity font-sans font-medium text-emerald-700 hover:underline whitespace-nowrap"
+                              >
+                                +할인
+                              </button>
                             </div>
                           </div>
                         )}
@@ -1218,9 +1257,14 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                   </td>
 
                   {/* Col 3: 총비용 */}
-                  <td className="md:sticky md:left-[330px] md:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
+                  <td
+                    className={`md:sticky md:left-[330px] md:z-10 border-r border-slate-200 py-0.5 px-1 ${
+                      item.totalCost < 0 ? 'bg-emerald-50/75' : 'bg-amber-50/55'
+                    }`}
+                  >
                     <NumberInputCell
                       value={item.totalCost}
+                      allowNegative
                       ariaLabel={`${item.name} 총비용`}
                       onCommit={(next) =>
                         onUpdateItem(item.id, {
@@ -1228,7 +1272,9 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                           monthlyOverrides: undefined,
                         })
                       }
-                      className="font-medium text-slate-900"
+                      className={`font-medium ${
+                        item.totalCost < 0 ? 'text-emerald-700' : 'text-slate-900'
+                      }`}
                     />
                   </td>
 
@@ -1402,10 +1448,14 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                   </td>
 
                   {/* Col 7: 월 납입액 미리보기 */}
-                  <td className="bg-slate-50/70 border-r-2 border-slate-300 py-1.5 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                  <td
+                    className={`bg-slate-50/70 border-r-2 border-slate-300 py-1.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${
+                      item.totalCost < 0 ? 'text-emerald-700 font-medium' : 'text-slate-700'
+                    }`}
+                  >
                     {hasOverrides
                       ? '직접입력'
-                      : item.totalCost > 0
+                      : item.totalCost !== 0
                       ? formatNum(monthlyPreview)
                       : '0'}
                   </td>
@@ -1432,7 +1482,9 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                           }
                         }}
                         className={`border-r border-slate-100 py-1.5 px-2 text-right font-mono tabular-nums cursor-pointer transition-colors ${
-                          isOverridden
+                          cellVal < 0
+                            ? 'bg-emerald-50/50 text-emerald-700 font-semibold'
+                            : isOverridden
                             ? 'bg-amber-50/40 text-slate-900 font-medium'
                             : cellVal > 0
                             ? 'text-slate-900 font-medium bg-white'
@@ -1443,13 +1495,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                           <div onClick={(e) => e.stopPropagation()}>
                             <input
                               type="text"
-                              inputMode="numeric"
+                              inputMode="text"
                               autoFocus
                               value={editingCell.value}
                               onChange={(e) =>
                                 setEditingCell({
                                   ...editingCell,
-                                  value: e.target.value.replace(/[^0-9]/g, ''),
+                                  value: sanitizeSignedNumericDraft(e.target.value, true),
                                 })
                               }
                               onBlur={handleMonthCellCommit}

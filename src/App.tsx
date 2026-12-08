@@ -135,6 +135,10 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<WeddingCategory | 'ALL'>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<WeddingExpenseItem | null>(null);
+  const [modalPreset, setModalPreset] = useState<{
+    groupName?: string;
+    isDiscount?: boolean;
+  } | null>(null);
   const [isCoManagerOpen, setIsCoManagerOpen] = useState(false);
   const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
   const [checklistFilterResetKey, setChecklistFilterResetKey] = useState(0);
@@ -1067,11 +1071,13 @@ export default function App() {
                     onUpdateItem={handleUpdateItem}
                     onEditItemModal={(item) => {
                       setEditingItem(item);
+                      setModalPreset(null);
                       setIsModalOpen(true);
                     }}
                     onDeleteItem={handleDeleteItem}
-                    onAddItemModal={() => {
+                    onAddItemModal={(preset) => {
                       setEditingItem(null);
+                      setModalPreset(preset ?? null);
                       setIsModalOpen(true);
                     }}
                     onUpdateSettings={handleUpdateSettings}
@@ -1160,7 +1166,11 @@ export default function App() {
         defaultCategory={selectedCategory === 'ALL' ? '웨딩홀' : selectedCategory}
         defaultStartMonth={settings.timelineStart}
         existingGroups={existingGroups}
-        onClose={() => setIsModalOpen(false)}
+        initialPreset={modalPreset}
+        onClose={() => {
+          setIsModalOpen(false);
+          setModalPreset(null);
+        }}
         onSave={handleSaveModalItem}
       />
 

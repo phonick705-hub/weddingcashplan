@@ -161,7 +161,7 @@
         },
         "totalCost": {
           "type": "number",
-          "description": "Total cost in KRW (>= 0)."
+          "description": "Total amount in KRW (positive for expenses, negative for points or discount deductions)."
         },
         "startMonth": {
           "type": "string",

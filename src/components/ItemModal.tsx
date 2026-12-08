@@ -10,6 +10,7 @@ interface ItemModalProps {
   defaultCategory?: WeddingCategory;
   defaultStartMonth?: string;
   existingGroups?: string[];
+  initialPreset?: { groupName?: string; isDiscount?: boolean } | null;
   onClose: () => void;
   onSave: (item: Omit<WeddingExpenseItem, 'id'>, existingId?: string) => Promise<void> | void;
 }
@@ -20,6 +21,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
   defaultCategory = '웨딩홀',
   defaultStartMonth = '2026-11',
   existingGroups = [],
+  initialPreset = null,
   onClose,
   onSave,
 }) => {
@@ -31,6 +33,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
   const [isInstallment, setIsInstallment] = useState(false);
   const [installments, setInstallments] = useState('3');
   const [cashReceipt, setCashReceipt] = useState(false);
+  const [isDiscount, setIsDiscount] = useState(false);
   const [totalCost, setTotalCost] = useState('0');
   const [startMonth, setStartMonth] = useState(defaultStartMonth);
   const [dueDate, setDueDate] = useState('');
@@ -58,7 +61,8 @@ export const ItemModal: React.FC<ItemModalProps> = ({
       setIsInstallment(Boolean(editingItem.isInstallment));
       setInstallments(String(Math.max(2, editingItem.installments || 3)));
       setCashReceipt(Boolean(editingItem.cashReceipt));
-      setTotalCost(String(editingItem.totalCost || 0));
+      setIsDiscount(editingItem.totalCost < 0);
+      setTotalCost(String(Math.abs(editingItem.totalCost || 0)));
       setStartMonth(editingItem.startMonth || defaultStartMonth);
       setDueDate(editingItem.dueDate || '');
       setCompleted(editingItem.completed);
@@ -66,19 +70,20 @@ export const ItemModal: React.FC<ItemModalProps> = ({
     } else {
       setName('');
       setCategory(defaultCategory);
-      setGroupName('');
+      setGroupName(initialPreset?.groupName || '');
       setPayer('joint');
       setPaymentMethod('card');
       setIsInstallment(false);
       setInstallments('3');
       setCashReceipt(false);
+      setIsDiscount(Boolean(initialPreset?.isDiscount));
       setTotalCost('0');
       setStartMonth(defaultStartMonth);
       setDueDate('');
       setCompleted(false);
       setNotes('');
     }
-  }, [isOpen, editingItem, defaultCategory, defaultStartMonth]);
+  }, [isOpen, editingItem, defaultCategory, defaultStartMonth, initialPreset]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -91,7 +96,11 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
   if (!isOpen) return null;
 
-  const costNum = Math.max(0, Math.round(Number(String(totalCost).replace(/,/g, '')) || 0));
+  const absCostNum = Math.max(
+    0,
+    Math.min(10000000000, Math.round(Number(String(totalCost).replace(/[^0-9]/g, '')) || 0))
+  );
+  const costNum = isDiscount ? -Math.min(1000000000, absCostNum) : absCostNum;
   const instNum =
     paymentMethod === 'card' && isInstallment
       ? Math.max(2, Math.min(36, Math.round(Number(installments) || 2)))
@@ -193,7 +202,11 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="예: 본식 DVD, 폐백, 가전"
+                placeholder={
+                  isDiscount
+                    ? '예: 카드 포인트 사용, 제휴 할인, 캐시백'
+                    : '예: 본식 DVD, 폐백, 가전'
+                }
                 className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
               />
             </div>
@@ -262,25 +275,77 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             )}
           </div>
 
-          {/* Total Cost */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
+          {/* Amount Type + Total Cost */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-slate-700">금액 유형 및 총액</span>
+              <div className="inline-flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setIsDiscount(false)}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                    !isDiscount
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  일반 지출 (+)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsDiscount(true)}
+                  className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+                    isDiscount
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  포인트 · 할인 차감 (-)
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between mb-1">
               <label htmlFor="modal-cost" className="text-xs font-medium text-slate-700">
-                총비용 (원)
+                {isDiscount ? '할인 · 포인트 차감액 (원)' : '총비용 (원)'}
               </label>
-              <span className="text-xs font-mono text-emerald-700 tabular-nums">
+              <span
+                className={`text-xs font-mono tabular-nums font-medium ${
+                  isDiscount ? 'text-emerald-700' : 'text-slate-700'
+                }`}
+              >
                 {formatCompactKRW(costNum)}
               </span>
             </div>
-            <input
-              id="modal-cost"
-              type="text"
-              inputMode="numeric"
-              value={totalCost}
-              onChange={(e) => setTotalCost(e.target.value.replace(/[^0-9]/g, ''))}
-              placeholder="0"
-              className="w-full px-3.5 py-2 text-sm font-mono tabular-nums bg-amber-50/40 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
-            />
+
+            <div className="relative">
+              {isDiscount && (
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-mono font-bold text-emerald-700 select-none">
+                  -
+                </span>
+              )}
+              <input
+                id="modal-cost"
+                type="text"
+                inputMode="numeric"
+                value={totalCost}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val.includes('-')) setIsDiscount(true);
+                  setTotalCost(val.replace(/[^0-9]/g, ''));
+                }}
+                placeholder="0"
+                className={`w-full ${
+                  isDiscount ? 'pl-7 bg-emerald-50/50 border-emerald-300 text-emerald-900' : 'pl-3.5 bg-amber-50/40 border-slate-200 text-slate-900'
+                } pr-3.5 py-2 text-sm font-mono tabular-nums border rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]`}
+              />
+            </div>
+
+            {isDiscount && (
+              <p className="text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-200/80 rounded-lg px-3 py-1.5">
+                포인트 적립·제휴 할인 금액이 <strong>-금액</strong>으로 반영되어 속한 그룹 총액과 월 지출에서 자동 차감됩니다.
+              </p>
+            )}
           </div>
 
           {/* Payer Tab: Groom / Bride / Joint */}
@@ -445,7 +510,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                     htmlFor="modal-cash-month"
                     className="block text-xs font-medium text-slate-700 mb-1"
                   >
-                    현금 지출 월
+                    {isDiscount ? '할인 · 포인트 적용 월' : '현금 지출 월'}
                   </label>
                   <input
                     id="modal-cash-month"
@@ -469,7 +534,8 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
               <div className="text-xs text-slate-600 pt-1 border-t border-slate-200/80 tabular-nums">
                 {startMonth ? formatMonthKorean(startMonth) : '지출 월 미지정'}에 현금{' '}
-                <strong className="text-[#1B4D3E] font-mono">{formatWon(costNum)}</strong> 지출 (
+                <strong className="text-[#1B4D3E] font-mono">{formatWon(costNum)}</strong>{' '}
+                {isDiscount ? '할인 반영' : '지출'} (
                 {cashReceipt ? '현금영수증 발행' : '현금영수증 미발행'})
               </div>
             </div>
