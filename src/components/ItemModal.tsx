@@ -228,7 +228,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 onChange={(e) => setName(e.target.value)}
                 placeholder={
                   isDiscount
-                    ? '예: 카드 포인트 사용, 제휴 할인, 캐시백'
+                    ? '예: 카드 포인트 사용, 축의금 차감, 제휴 할인'
                     : '예: 본식 DVD, 폐백, 가전'
                 }
                 className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
@@ -289,14 +289,14 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  포인트 · 할인 차감 (-)
+                  포인트 · 축의 · 할인 (-)
                 </button>
               </div>
             </div>
 
             <div className="flex items-center justify-between mb-1">
               <label htmlFor="modal-cost" className="text-xs font-medium text-slate-700">
-                {isDiscount ? '할인 · 포인트 차감액 (원)' : '총비용 (원)'}
+                {isDiscount ? '포인트 · 축의 · 할인 차감액 (원)' : '총비용 (원)'}
               </label>
               <span
                 className={`text-xs font-mono tabular-nums font-medium ${
@@ -332,7 +332,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
             {isDiscount && (
               <p className="text-[11px] text-emerald-800 bg-emerald-50/70 border border-emerald-200/80 rounded-lg px-3 py-1.5">
-                포인트 적립·제휴 할인 금액이 <strong>-금액</strong>으로 반영되어 속한 그룹 총액과 월 지출에서 자동 차감됩니다.
+                포인트·축의·할인 금액이 <strong>-금액</strong>으로 반영되어 속한 그룹 총액과 월 지출에서 자동 차감됩니다.
               </p>
             )}
           </div>
@@ -365,10 +365,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             </div>
           </div>
 
-          {/* Payment Method: Card vs Cash vs Point vs Service */}
+          {/* Payment Method: Card vs Cash vs Point vs Gift vs Service */}
           <div>
             <span className="block text-xs font-medium text-slate-700 mb-1.5">결제 수단</span>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-lg">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5 p-1 bg-slate-100 rounded-lg">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('card')}
@@ -401,6 +401,17 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 }`}
               >
                 포인트
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('gift')}
+                className={`py-2 text-xs font-medium rounded-md transition-colors ${
+                  paymentMethod === 'gift'
+                    ? 'bg-white text-teal-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                축의
               </button>
               <button
                 type="button"
@@ -571,6 +582,30 @@ export const ItemModal: React.FC<ItemModalProps> = ({
               <div className="text-xs text-slate-600 pt-1 border-t border-violet-200/60 tabular-nums">
                 {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 포인트{' '}
                 <strong className="text-violet-700 font-mono">{formatWon(costNum)}</strong>{' '}
+                {isDiscount ? '차감 반영됩니다.' : '결제됩니다.'}
+              </div>
+            </div>
+          ) : paymentMethod === 'gift' ? (
+            <div className="p-4 bg-teal-50/50 border border-teal-200/80 rounded-lg space-y-3">
+              <div>
+                <label
+                  htmlFor="modal-gift-month"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  {isDiscount ? '축의 차감 적용 월' : '축의 결제 월'}
+                </label>
+                <input
+                  id="modal-gift-month"
+                  type="month"
+                  value={startMonth}
+                  onChange={(e) => setStartMonth(e.target.value)}
+                  className="w-full sm:w-52 px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+                />
+              </div>
+
+              <div className="text-xs text-slate-600 pt-1 border-t border-teal-200/60 tabular-nums">
+                {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 축의{' '}
+                <strong className="text-teal-700 font-mono">{formatWon(costNum)}</strong>{' '}
                 {isDiscount ? '차감 반영됩니다.' : '결제됩니다.'}
               </div>
             </div>

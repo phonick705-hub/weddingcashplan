@@ -418,7 +418,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
         installments: 1,
         monthlyOverrides: undefined,
       });
-    } else if (nextMethod === 'point' || nextMethod === 'service') {
+    } else if (nextMethod === 'point' || nextMethod === 'service' || nextMethod === 'gift') {
       onUpdateItem(item.id, {
         paymentMethod: nextMethod,
         isInstallment: false,
@@ -457,6 +457,8 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           ? '카드'
           : item.paymentMethod === 'point'
           ? '포인트'
+          : item.paymentMethod === 'gift'
+          ? '축의'
           : item.paymentMethod === 'service'
           ? '서비스'
           : '현금';
@@ -469,6 +471,10 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           ? item.totalCost < 0
             ? '포인트 차감'
             : '포인트 결제'
+          : item.paymentMethod === 'gift'
+          ? item.totalCost < 0
+            ? '축의 차감'
+            : '축의 결제'
           : item.paymentMethod === 'service'
           ? item.totalCost < 0
             ? '서비스 차감'
@@ -783,7 +789,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
             className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5" />
-            포인트·할인 (-)
+            포인트·축의·할인 (-)
           </button>
 
           <button
@@ -1147,10 +1153,10 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                                 onClick={() =>
                                   onAddItemModal({ groupName: run.groupName, isDiscount: true })
                                 }
-                                title={`${run.groupName} 그룹에 포인트·할인 차감 추가`}
+                                title={`${run.groupName} 그룹에 포인트·축의·할인 차감 추가`}
                                 className="opacity-0 group-hover/grp:opacity-100 transition-opacity font-sans font-medium text-emerald-700 hover:underline whitespace-nowrap"
                               >
-                                +할인
+                                +차감
                               </button>
                             </div>
                           </div>
@@ -1361,7 +1367,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     </div>
                   </td>
 
-                  {/* Col 4: 결제수단 (카드 / 현금 / 포인트 / 서비스) */}
+                  {/* Col 4: 결제수단 (카드 / 현금 / 포인트 / 축의 / 서비스) */}
                   <td className="bg-amber-50/55 border-r border-slate-200 py-0.5 px-1 text-center">
                     <select
                       aria-label={`${item.name} 결제수단`}
@@ -1374,6 +1380,8 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                           ? 'text-sky-800'
                           : item.paymentMethod === 'point'
                           ? 'text-violet-700'
+                          : item.paymentMethod === 'gift'
+                          ? 'text-teal-700'
                           : item.paymentMethod === 'service'
                           ? 'text-amber-700'
                           : 'text-emerald-800'
@@ -1382,6 +1390,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                       <option value="card">카드</option>
                       <option value="cash">현금</option>
                       <option value="point">포인트</option>
+                      <option value="gift">축의</option>
                       <option value="service">서비스</option>
                     </select>
                   </td>
@@ -1484,6 +1493,12 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                       <div className="flex items-center justify-center py-0.5">
                         <span className="text-[11px] font-medium text-violet-700 whitespace-nowrap">
                           {item.totalCost < 0 ? '포인트 차감' : '포인트 사용'}
+                        </span>
+                      </div>
+                    ) : item.paymentMethod === 'gift' ? (
+                      <div className="flex items-center justify-center py-0.5">
+                        <span className="text-[11px] font-medium text-teal-700 whitespace-nowrap">
+                          {item.totalCost < 0 ? '축의 차감' : '축의 사용'}
                         </span>
                       </div>
                     ) : item.paymentMethod === 'service' ? (

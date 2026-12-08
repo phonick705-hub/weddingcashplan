@@ -211,6 +211,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   { id: 'card', label: '카드' },
                   { id: 'cash', label: '현금' },
                   { id: 'point', label: '포인트' },
+                  { id: 'gift', label: '축의' },
                   { id: 'service', label: '서비스' },
                 ] as const
               ).map((tab) => (
@@ -506,6 +507,18 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                             {item.totalCost < 0 ? '포인트 차감' : '포인트 결제'}
                           </span>
                         </div>
+                      ) : item.paymentMethod === 'gift' ? (
+                        <div>
+                          <span className="font-medium text-teal-700">축의</span>
+                          <span className="text-slate-300 mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-slate-600 font-mono">
+                            {item.startMonth || '미정'}
+                          </span>
+                          <span className="text-slate-300 mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-teal-700 font-medium">
+                            {item.totalCost < 0 ? '축의 차감' : '축의 결제'}
+                          </span>
+                        </div>
                       ) : item.paymentMethod === 'service' ? (
                         <div>
                           <span className="font-medium text-amber-700">서비스</span>
@@ -557,7 +570,11 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                         </div>
                       ) : item.totalCost < 0 ? (
                         <div className="text-[10px] font-sans font-medium text-emerald-600">
-                          포인트·할인 차감
+                          {item.paymentMethod === 'gift'
+                            ? '축의 차감'
+                            : item.paymentMethod === 'point'
+                            ? '포인트 차감'
+                            : '포인트·할인 차감'}
                         </div>
                       ) : null}
                     </td>

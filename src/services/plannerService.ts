@@ -27,7 +27,7 @@ export function sanitizePayer(val: unknown): PayerType {
 }
 
 export function sanitizePaymentMethod(val: unknown): PaymentMethod {
-  if (val === 'cash' || val === 'point' || val === 'service' || val === 'card') {
+  if (val === 'cash' || val === 'point' || val === 'service' || val === 'gift' || val === 'card') {
     return val;
   }
   return 'card';

@@ -61,10 +61,11 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
   const finalBalancePoint =
     cashflowPoints.length > 0 ? cashflowPoints[cashflowPoints.length - 1] : null;
 
-  // Payment method statistics (Card vs Cash vs Point; Service excluded from expense totals)
+  // Payment method statistics (Card vs Cash vs Point vs Gift; Service excluded from expense totals)
   const cardItems = items.filter((i) => i.paymentMethod === 'card' && i.totalCost > 0);
   const cashItems = items.filter((i) => i.paymentMethod === 'cash' && i.totalCost > 0);
   const pointItems = items.filter((i) => i.paymentMethod === 'point' && i.totalCost > 0);
+  const giftItems = items.filter((i) => i.paymentMethod === 'gift' && i.totalCost > 0);
   const serviceItems = items.filter((i) => i.paymentMethod === 'service');
   const serviceAllCount = serviceItems.length;
   const serviceValueTotal = serviceItems
@@ -73,7 +74,8 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
   const cardTotal = cardItems.reduce((s, i) => s + i.totalCost, 0);
   const cashTotal = cashItems.reduce((s, i) => s + i.totalCost, 0);
   const pointTotal = pointItems.reduce((s, i) => s + i.totalCost, 0);
-  const positiveMethodTotal = cardTotal + cashTotal + pointTotal;
+  const giftTotal = giftItems.reduce((s, i) => s + i.totalCost, 0);
+  const positiveMethodTotal = cardTotal + cashTotal + pointTotal + giftTotal;
   const cardInstallmentTotal = cardItems
     .filter((i) => i.isInstallment)
     .reduce((s, i) => s + i.totalCost, 0);
@@ -85,6 +87,7 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
   const cardShare = positiveMethodTotal > 0 ? (cardTotal / positiveMethodTotal) * 100 : 0;
   const cashShare = positiveMethodTotal > 0 ? (cashTotal / positiveMethodTotal) * 100 : 0;
   const pointShare = positiveMethodTotal > 0 ? (pointTotal / positiveMethodTotal) * 100 : 0;
+  const giftShare = positiveMethodTotal > 0 ? (giftTotal / positiveMethodTotal) * 100 : 0;
 
   // Payer breakdown (Groom / Bride / Joint, excluding service items)
   const groomTotal = items
@@ -261,7 +264,7 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
             </div>
 
             <div className="py-4">
-              <div className="text-xs text-slate-500">결제 수단 비중 (카드 · 현금 · 포인트)</div>
+              <div className="text-xs text-slate-500">결제 수단 비중 (카드 · 현금 · 포인트 · 축의)</div>
               <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-2">
                 <span className="text-sm font-semibold text-sky-800 tabular-nums">
                   카드 {formatCompactKRW(cardTotal)} ({cardShare.toFixed(0)}%)
@@ -274,12 +277,20 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
                     포인트 {formatCompactKRW(pointTotal)} ({pointShare.toFixed(0)}%)
                   </span>
                 )}
+                {giftTotal > 0 && (
+                  <span className="text-sm font-semibold text-teal-700 tabular-nums">
+                    축의 {formatCompactKRW(giftTotal)} ({giftShare.toFixed(0)}%)
+                  </span>
+                )}
               </div>
               <div className="mt-2 h-2 w-full rounded-full bg-slate-100 overflow-hidden flex">
                 <div style={{ width: `${cardShare}%` }} className="bg-sky-700 h-full" />
                 <div style={{ width: `${cashShare}%` }} className="bg-emerald-700 h-full" />
                 {pointShare > 0 && (
                   <div style={{ width: `${pointShare}%` }} className="bg-violet-600 h-full" />
+                )}
+                {giftShare > 0 && (
+                  <div style={{ width: `${giftShare}%` }} className="bg-teal-600 h-full" />
                 )}
               </div>
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 tabular-nums">
@@ -297,7 +308,7 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
               )}
               {discountItems.length > 0 && (
                 <div className="mt-2 text-xs font-medium text-emerald-700 tabular-nums">
-                  포인트·할인 차감 ({discountItems.length}건): {formatCompactKRW(discountTotal)} 절감 반영됨
+                  포인트·축의·할인 차감 ({discountItems.length}건): {formatCompactKRW(discountTotal)} 절감 반영됨
                 </div>
               )}
             </div>
@@ -434,6 +445,8 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
                             : '카드 일시불'
                           : item.paymentMethod === 'point'
                           ? '포인트 결제'
+                          : item.paymentMethod === 'gift'
+                          ? '축의 결제'
                           : item.paymentMethod === 'service'
                           ? '서비스'
                           : `현금 (${item.cashReceipt ? '현금영수증 발행' : '미발행'})`}

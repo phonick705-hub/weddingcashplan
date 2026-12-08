@@ -68,7 +68,8 @@ function loadLocalItems(): WeddingExpenseItem[] {
         paymentMethod:
           item.paymentMethod === 'cash' ||
           item.paymentMethod === 'point' ||
-          item.paymentMethod === 'service'
+          item.paymentMethod === 'service' ||
+          item.paymentMethod === 'gift'
             ? item.paymentMethod
             : 'card',
         isInstallment:
