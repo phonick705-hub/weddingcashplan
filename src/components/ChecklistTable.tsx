@@ -208,6 +208,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                   { id: 'all', label: '전체수단' },
                   { id: 'card', label: '카드' },
                   { id: 'cash', label: '현금' },
+                  { id: 'point', label: '포인트' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -489,6 +490,18 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                               {item.startMonth || '미정'} · 일시불
                             </span>
                           )}
+                        </div>
+                      ) : item.paymentMethod === 'point' ? (
+                        <div>
+                          <span className="font-medium text-violet-700">포인트</span>
+                          <span className="text-slate-300 mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-slate-600 font-mono">
+                            {item.startMonth || '미정'}
+                          </span>
+                          <span className="text-slate-300 mx-1.5" aria-hidden="true">·</span>
+                          <span className="text-violet-700 font-medium">
+                            {item.totalCost < 0 ? '포인트 차감' : '포인트 결제'}
+                          </span>
                         </div>
                       ) : (
                         <div>

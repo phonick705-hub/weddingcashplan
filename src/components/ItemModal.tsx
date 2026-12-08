@@ -10,9 +10,27 @@ interface ItemModalProps {
   defaultCategory?: WeddingCategory;
   defaultStartMonth?: string;
   existingGroups?: string[];
+  groupCategoryMap?: Record<string, WeddingCategory>;
   initialPreset?: { groupName?: string; isDiscount?: boolean } | null;
   onClose: () => void;
   onSave: (item: Omit<WeddingExpenseItem, 'id'>, existingId?: string) => Promise<void> | void;
+}
+
+function resolveCategoryForGroup(
+  groupVal: string,
+  groupCategoryMap: Record<string, WeddingCategory>,
+  fallback: WeddingCategory
+): WeddingCategory {
+  if (WEDDING_CATEGORIES.includes(groupVal as WeddingCategory)) {
+    return groupVal as WeddingCategory;
+  }
+  const clean = groupVal.trim();
+  if (clean && groupCategoryMap[clean]) {
+    return groupCategoryMap[clean];
+  }
+  if (clean === '스드메' || clean === '예식') return '스드메·본식';
+  if (clean === '혼수') return '혼수(가전·가구)';
+  return fallback;
 }
 
 export const ItemModal: React.FC<ItemModalProps> = ({
@@ -21,13 +39,13 @@ export const ItemModal: React.FC<ItemModalProps> = ({
   defaultCategory = '웨딩홀',
   defaultStartMonth = '2026-11',
   existingGroups = [],
+  groupCategoryMap = {},
   initialPreset = null,
   onClose,
   onSave,
 }) => {
   const [name, setName] = useState('');
-  const [category, setCategory] = useState<WeddingCategory>(defaultCategory);
-  const [groupName, setGroupName] = useState('');
+  const [groupName, setGroupName] = useState<string>(defaultCategory);
   const [payer, setPayer] = useState<PayerType>('joint');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [isInstallment, setIsInstallment] = useState(false);
@@ -50,8 +68,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
     setClearOverrides(false);
     if (editingItem) {
       setName(editingItem.name);
-      setCategory(editingItem.category);
-      setGroupName(editingItem.groupName || '');
+      setGroupName((editingItem.groupName || '').trim());
       setPayer(
         editingItem.payer === 'groom' || editingItem.payer === 'bride' || editingItem.payer === 'joint'
           ? editingItem.payer
@@ -68,11 +85,11 @@ export const ItemModal: React.FC<ItemModalProps> = ({
       setCompleted(editingItem.completed);
       setNotes(editingItem.notes || '');
     } else {
+      const presetGroup = (initialPreset?.groupName || '').trim();
       setName('');
-      setCategory(defaultCategory);
-      setGroupName(initialPreset?.groupName || '');
+      setGroupName(presetGroup || defaultCategory || existingGroups[0] || '웨딩홀');
       setPayer('joint');
-      setPaymentMethod('card');
+      setPaymentMethod(initialPreset?.isDiscount ? 'point' : 'card');
       setIsInstallment(false);
       setInstallments('3');
       setCashReceipt(false);
@@ -83,7 +100,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
       setCompleted(false);
       setNotes('');
     }
-  }, [isOpen, editingItem, defaultCategory, defaultStartMonth, initialPreset]);
+  }, [isOpen, editingItem, defaultCategory, defaultStartMonth, initialPreset, existingGroups]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -127,14 +144,21 @@ export const ItemModal: React.FC<ItemModalProps> = ({
         ? editingItem.monthlyOverrides
         : undefined;
 
+    const resolvedGroup = groupName.trim().slice(0, 40);
+    const resolvedCategory = resolveCategoryForGroup(
+      resolvedGroup,
+      groupCategoryMap,
+      editingItem?.category || defaultCategory
+    );
+
     setError('');
     setSaving(true);
     try {
       await onSave(
         {
           name: trimmed,
-          category,
-          groupName: groupName.trim().slice(0, 40),
+          category: resolvedCategory,
+          groupName: resolvedGroup,
           sortOrder: editingItem?.sortOrder,
           payer,
           paymentMethod,
@@ -212,67 +236,32 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             </div>
 
             <div>
-              <label htmlFor="modal-category" className="block text-xs font-medium text-slate-700 mb-1.5">
-                카테고리
+              <label htmlFor="modal-group-select" className="block text-xs font-medium text-slate-700 mb-1.5">
+                그룹
               </label>
               <select
-                id="modal-category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value as WeddingCategory)}
+                id="modal-group-select"
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
                 className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
               >
-                {WEDDING_CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
+                {editingItem && !groupName && (
+                  <option value="">미지정 ({editingItem.category})</option>
+                )}
+                {Array.from(
+                  new Set([
+                    ...existingGroups,
+                    ...(initialPreset?.groupName ? [initialPreset.groupName.trim()] : []),
+                    ...(editingItem?.groupName ? [editingItem.groupName.trim()] : []),
+                    ...WEDDING_CATEGORIES,
+                  ].filter(Boolean))
+                ).map((g) => (
+                  <option key={g} value={g}>
+                    {g}
                   </option>
                 ))}
               </select>
             </div>
-          </div>
-
-          {/* Group Name (Custom User Grouping) */}
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label htmlFor="modal-group" className="text-xs font-medium text-slate-700">
-                그룹 이름 (시트 가장 왼편 표시 · 선택)
-              </label>
-              {groupName.trim() && (
-                <button
-                  type="button"
-                  onClick={() => setGroupName('')}
-                  className="text-[11px] text-slate-400 hover:text-slate-700"
-                >
-                  그룹 해제
-                </button>
-              )}
-            </div>
-            <input
-              id="modal-group"
-              type="text"
-              maxLength={40}
-              value={groupName}
-              onChange={(e) => setGroupName(e.target.value)}
-              placeholder="예: 웨딩홀, 스드메, 예식 (비워두면 개별 항목)"
-              className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
-            />
-            {existingGroups.length > 0 && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {existingGroups.map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setGroupName(g)}
-                    className={`px-2 py-0.5 text-[11px] rounded border transition-colors ${
-                      groupName.trim() === g
-                        ? 'bg-[#1B4D3E] text-white border-[#1B4D3E]'
-                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-            )}
           </div>
 
           {/* Amount Type + Total Cost */}
@@ -376,10 +365,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             </div>
           </div>
 
-          {/* Payment Method: Card vs Cash */}
+          {/* Payment Method: Card vs Cash vs Point */}
           <div>
             <span className="block text-xs font-medium text-slate-700 mb-1.5">결제 수단</span>
-            <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-lg">
+            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('card')}
@@ -402,10 +391,21 @@ export const ItemModal: React.FC<ItemModalProps> = ({
               >
                 현금 / 계좌이체
               </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('point')}
+                className={`py-2 text-xs font-medium rounded-md transition-colors ${
+                  paymentMethod === 'point'
+                    ? 'bg-white text-violet-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                포인트
+              </button>
             </div>
           </div>
 
-          {/* Conditional Card Options vs Cash Options */}
+          {/* Conditional Card Options vs Cash Options vs Point Options */}
           {paymentMethod === 'card' ? (
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
               <div className="flex items-center justify-between gap-3">
@@ -502,7 +502,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 )}
               </div>
             </div>
-          ) : (
+          ) : paymentMethod === 'cash' ? (
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 <div>
@@ -537,6 +537,30 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 <strong className="text-[#1B4D3E] font-mono">{formatWon(costNum)}</strong>{' '}
                 {isDiscount ? '할인 반영' : '지출'} (
                 {cashReceipt ? '현금영수증 발행' : '현금영수증 미발행'})
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 bg-violet-50/50 border border-violet-200/80 rounded-lg space-y-3">
+              <div>
+                <label
+                  htmlFor="modal-point-month"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  {isDiscount ? '포인트 차감 적용 월' : '포인트 결제 월'}
+                </label>
+                <input
+                  id="modal-point-month"
+                  type="month"
+                  value={startMonth}
+                  onChange={(e) => setStartMonth(e.target.value)}
+                  className="w-full sm:w-52 px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+                />
+              </div>
+
+              <div className="text-xs text-slate-600 pt-1 border-t border-violet-200/60 tabular-nums">
+                {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 포인트{' '}
+                <strong className="text-violet-700 font-mono">{formatWon(costNum)}</strong>{' '}
+                {isDiscount ? '차감 반영됩니다.' : '결제됩니다.'}
               </div>
             </div>
           )}

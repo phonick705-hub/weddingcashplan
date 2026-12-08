@@ -65,7 +65,12 @@ function loadLocalItems(): WeddingExpenseItem[] {
     return sortExpenseItems(
       parsed.map((item) => ({
         ...item,
-        paymentMethod: item.paymentMethod === 'cash' ? 'cash' : 'card',
+        paymentMethod:
+          item.paymentMethod === 'cash'
+            ? 'cash'
+            : item.paymentMethod === 'point'
+            ? 'point'
+            : 'card',
         isInstallment:
           typeof item.isInstallment === 'boolean'
             ? item.isInstallment
@@ -287,6 +292,17 @@ export default function App() {
       }
     });
     return list;
+  }, [items]);
+
+  const groupCategoryMap = useMemo(() => {
+    const map: Record<string, WeddingCategory> = {};
+    items.forEach((item) => {
+      const g = (item.groupName || '').trim();
+      if (g && !map[g]) {
+        map[g] = item.category;
+      }
+    });
+    return map;
   }, [items]);
 
   const summary = useMemo(() => {
@@ -887,6 +903,7 @@ export default function App() {
               type="button"
               onClick={() => {
                 setEditingItem(null);
+                setModalPreset(null);
                 setIsModalOpen(true);
               }}
               className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#153D31] rounded-lg transition-colors whitespace-nowrap shrink-0"
@@ -1055,10 +1072,12 @@ export default function App() {
                     compact
                     onAddItem={() => {
                       setEditingItem(null);
+                      setModalPreset(null);
                       setIsModalOpen(true);
                     }}
                     onEditItem={(item) => {
                       setEditingItem(item);
+                      setModalPreset(null);
                       setIsModalOpen(true);
                     }}
                   />
@@ -1095,10 +1114,12 @@ export default function App() {
                     totalBudget={summary.totalTargetBudget}
                     onAddItem={() => {
                       setEditingItem(null);
+                      setModalPreset(null);
                       setIsModalOpen(true);
                     }}
                     onEditItem={(item) => {
                       setEditingItem(item);
+                      setModalPreset(null);
                       setIsModalOpen(true);
                     }}
                   />
@@ -1115,6 +1136,7 @@ export default function App() {
                     }}
                     onEditItem={(item) => {
                       setEditingItem(item);
+                      setModalPreset(null);
                       setIsModalOpen(true);
                     }}
                   />
@@ -1132,11 +1154,13 @@ export default function App() {
                   onChangePayer={(id, payer) => void handleUpdateItem(id, { payer })}
                   onEditItem={(item) => {
                     setEditingItem(item);
+                    setModalPreset(null);
                     setIsModalOpen(true);
                   }}
                   onDeleteItem={handleDeleteItem}
                   onAddItem={() => {
                     setEditingItem(null);
+                    setModalPreset(null);
                     setIsModalOpen(true);
                   }}
                 />
@@ -1166,6 +1190,7 @@ export default function App() {
         defaultCategory={selectedCategory === 'ALL' ? '웨딩홀' : selectedCategory}
         defaultStartMonth={settings.timelineStart}
         existingGroups={existingGroups}
+        groupCategoryMap={groupCategoryMap}
         initialPreset={modalPreset}
         onClose={() => {
           setIsModalOpen(false);

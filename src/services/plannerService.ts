@@ -13,11 +13,21 @@ import {
 } from 'firebase/firestore';
 import { User } from 'firebase/auth';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import { CashflowSettings, PayerType, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
+import {
+  CashflowSettings,
+  PayerType,
+  PaymentMethod,
+  WeddingCategory,
+  WeddingExpenseItem,
+} from '../types/wedding';
 import { DEFAULT_SETTINGS, WEDDING_CATEGORIES } from '../data/initialData';
 
 export function sanitizePayer(val: unknown): PayerType {
   return val === 'groom' || val === 'bride' || val === 'joint' ? val : 'joint';
+}
+
+export function sanitizePaymentMethod(val: unknown): PaymentMethod {
+  return val === 'cash' ? 'cash' : val === 'point' ? 'point' : 'card';
 }
 
 export interface CloudPlannerDoc extends CashflowSettings {
@@ -116,7 +126,7 @@ function sanitizeExpenseItem(item: WeddingExpenseItem, userUid: string) {
   const basePayload: Record<string, unknown> = {
     name: (item.name || '항목').trim().slice(0, 100) || '항목',
     category: WEDDING_CATEGORIES.includes(item.category) ? item.category : '웨딩홀',
-    paymentMethod: item.paymentMethod === 'cash' ? 'cash' : 'card',
+    paymentMethod: sanitizePaymentMethod(item.paymentMethod),
     isInstallment: item.paymentMethod === 'card' ? Boolean(item.isInstallment) : false,
     installments:
       item.paymentMethod === 'card' && item.isInstallment
@@ -207,7 +217,7 @@ export function subscribePlannerItems(
           id: d.id,
           name: String(data.name || ''),
           category: WEDDING_CATEGORIES.includes(data.category) ? data.category : '웨딩홀',
-          paymentMethod: data.paymentMethod === 'cash' ? 'cash' : 'card',
+          paymentMethod: sanitizePaymentMethod(data.paymentMethod),
           isInstallment: Boolean(data.isInstallment),
           installments: Math.max(1, Number(data.installments) || 1),
           cashReceipt: Boolean(data.cashReceipt),
