@@ -185,7 +185,7 @@ service cloud.firestore {
         '혼수(가전·가구)',
         '청첩장·모임'
       ] &&
-      data.paymentMethod in ['card', 'cash', 'point'] &&
+      data.paymentMethod in ['card', 'cash', 'point', 'service'] &&
       data.isInstallment is bool &&
       data.installments is number && data.installments >= 1 && data.installments <= 36 &&
       data.cashReceipt is bool &&

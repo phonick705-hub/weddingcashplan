@@ -6,14 +6,14 @@ export type WeddingCategory =
   | '혼수(가전·가구)'
   | '청첩장·모임';
 
-export type PaymentMethod = 'card' | 'cash' | 'point';
+export type PaymentMethod = 'card' | 'cash' | 'point' | 'service';
 export type PayerType = 'groom' | 'bride' | 'joint';
 
 export interface WeddingExpenseItem {
   id: string;
   name: string;
   category: WeddingCategory;
-  paymentMethod: PaymentMethod; // 'card' | 'cash' | 'point'
+  paymentMethod: PaymentMethod; // 'card' | 'cash' | 'point' | 'service'
   isInstallment: boolean; // 카드일 경우 할부 여부
   installments: number; // 할부 개월 (할부 시 2~36, 일시불/현금은 1)
   cashReceipt: boolean; // 현금일 경우 현금영수증 여부

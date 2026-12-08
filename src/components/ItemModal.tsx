@@ -365,10 +365,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             </div>
           </div>
 
-          {/* Payment Method: Card vs Cash vs Point */}
+          {/* Payment Method: Card vs Cash vs Point vs Service */}
           <div>
             <span className="block text-xs font-medium text-slate-700 mb-1.5">결제 수단</span>
-            <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 rounded-lg">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-slate-100 rounded-lg">
               <button
                 type="button"
                 onClick={() => setPaymentMethod('card')}
@@ -402,10 +402,21 @@ export const ItemModal: React.FC<ItemModalProps> = ({
               >
                 포인트
               </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMethod('service')}
+                className={`py-2 text-xs font-medium rounded-md transition-colors ${
+                  paymentMethod === 'service'
+                    ? 'bg-white text-amber-700 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                서비스
+              </button>
             </div>
           </div>
 
-          {/* Conditional Card Options vs Cash Options vs Point Options */}
+          {/* Conditional Card Options vs Cash Options vs Point Options vs Service Options */}
           {paymentMethod === 'card' ? (
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg space-y-3">
               <div className="flex items-center justify-between gap-3">
@@ -539,7 +550,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 {cashReceipt ? '현금영수증 발행' : '현금영수증 미발행'})
               </div>
             </div>
-          ) : (
+          ) : paymentMethod === 'point' ? (
             <div className="p-4 bg-violet-50/50 border border-violet-200/80 rounded-lg space-y-3">
               <div>
                 <label
@@ -561,6 +572,30 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 포인트{' '}
                 <strong className="text-violet-700 font-mono">{formatWon(costNum)}</strong>{' '}
                 {isDiscount ? '차감 반영됩니다.' : '결제됩니다.'}
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 bg-amber-50/50 border border-amber-200/80 rounded-lg space-y-3">
+              <div>
+                <label
+                  htmlFor="modal-service-month"
+                  className="block text-xs font-medium text-slate-700 mb-1"
+                >
+                  서비스 적용 월
+                </label>
+                <input
+                  id="modal-service-month"
+                  type="month"
+                  value={startMonth}
+                  onChange={(e) => setStartMonth(e.target.value)}
+                  className="w-full sm:w-52 px-3 py-1.5 text-sm font-mono bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+                />
+              </div>
+
+              <div className="text-xs text-slate-600 pt-1 border-t border-amber-200/60 tabular-nums">
+                {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 서비스{' '}
+                <strong className="text-amber-700 font-mono">{formatWon(costNum)}</strong>{' '}
+                {isDiscount ? '차감 반영됩니다.' : costNum === 0 ? '무상 제공으로 기록됩니다.' : '반영됩니다.'}
               </div>
             </div>
           )}

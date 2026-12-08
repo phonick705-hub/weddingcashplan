@@ -144,8 +144,8 @@
         },
         "paymentMethod": {
           "type": "string",
-          "enum": ["card", "cash", "point"],
-          "description": "Payment method: card, cash, or point."
+          "enum": ["card", "cash", "point", "service"],
+          "description": "Payment method: card, cash, point, or service."
         },
         "isInstallment": {
           "type": "boolean",

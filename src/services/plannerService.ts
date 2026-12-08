@@ -27,7 +27,10 @@ export function sanitizePayer(val: unknown): PayerType {
 }
 
 export function sanitizePaymentMethod(val: unknown): PaymentMethod {
-  return val === 'cash' ? 'cash' : val === 'point' ? 'point' : 'card';
+  if (val === 'cash' || val === 'point' || val === 'service' || val === 'card') {
+    return val;
+  }
+  return 'card';
 }
 
 export interface CloudPlannerDoc extends CashflowSettings {

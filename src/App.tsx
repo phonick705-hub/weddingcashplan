@@ -66,10 +66,10 @@ function loadLocalItems(): WeddingExpenseItem[] {
       parsed.map((item) => ({
         ...item,
         paymentMethod:
-          item.paymentMethod === 'cash'
-            ? 'cash'
-            : item.paymentMethod === 'point'
-            ? 'point'
+          item.paymentMethod === 'cash' ||
+          item.paymentMethod === 'point' ||
+          item.paymentMethod === 'service'
+            ? item.paymentMethod
             : 'card',
         isInstallment:
           typeof item.isInstallment === 'boolean'

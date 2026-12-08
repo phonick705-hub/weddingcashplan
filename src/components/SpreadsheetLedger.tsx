@@ -409,9 +409,9 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
         installments: 1,
         monthlyOverrides: undefined,
       });
-    } else if (nextMethod === 'point') {
+    } else if (nextMethod === 'point' || nextMethod === 'service') {
       onUpdateItem(item.id, {
-        paymentMethod: 'point',
+        paymentMethod: nextMethod,
         isInstallment: false,
         installments: 1,
         cashReceipt: false,
@@ -448,6 +448,8 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           ? '카드'
           : item.paymentMethod === 'point'
           ? '포인트'
+          : item.paymentMethod === 'service'
+          ? '서비스'
           : '현금';
       const detailLabel =
         item.paymentMethod === 'card'
@@ -458,6 +460,12 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           ? item.totalCost < 0
             ? '포인트 차감'
             : '포인트 결제'
+          : item.paymentMethod === 'service'
+          ? item.totalCost < 0
+            ? '서비스 차감'
+            : item.totalCost === 0
+            ? '무상 서비스'
+            : '서비스 제공'
           : item.cashReceipt
           ? '현금영수증 발행'
           : '현금영수증 미발행';
@@ -1331,7 +1339,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     </div>
                   </td>
 
-                  {/* Col 4: 결제수단 (카드 / 현금 / 포인트) */}
+                  {/* Col 4: 결제수단 (카드 / 현금 / 포인트 / 서비스) */}
                   <td className="bg-amber-50/55 border-r border-slate-200 py-0.5 px-1 text-center">
                     <select
                       aria-label={`${item.name} 결제수단`}
@@ -1344,12 +1352,15 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                           ? 'text-sky-800'
                           : item.paymentMethod === 'point'
                           ? 'text-violet-700'
+                          : item.paymentMethod === 'service'
+                          ? 'text-amber-700'
                           : 'text-emerald-800'
                       }`}
                     >
                       <option value="card">카드</option>
                       <option value="cash">현금</option>
                       <option value="point">포인트</option>
+                      <option value="service">서비스</option>
                     </select>
                   </td>
 
@@ -1451,6 +1462,16 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                       <div className="flex items-center justify-center py-0.5">
                         <span className="text-[11px] font-medium text-violet-700 whitespace-nowrap">
                           {item.totalCost < 0 ? '포인트 차감' : '포인트 사용'}
+                        </span>
+                      </div>
+                    ) : item.paymentMethod === 'service' ? (
+                      <div className="flex items-center justify-center py-0.5">
+                        <span className="text-[11px] font-medium text-amber-700 whitespace-nowrap">
+                          {item.totalCost < 0
+                            ? '서비스 차감'
+                            : item.totalCost === 0
+                            ? '무상 서비스'
+                            : '서비스 제공'}
                         </span>
                       </div>
                     ) : (
