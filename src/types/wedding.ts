@@ -22,6 +22,8 @@ export interface WeddingExpenseItem {
   dueDate: string; // 준비 일정 기한 YYYY-MM-DD
   completed: boolean;
   notes: string;
+  groupName?: string; // 사용자 지정 그룹명 (예: 웨딩홀, 스드메, 예식)
+  sortOrder?: number; // 사용자 지정 목록 순서
 }
 
 export interface CashflowSettings {

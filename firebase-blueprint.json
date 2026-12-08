@@ -188,6 +188,15 @@
           "maxLength": 500,
           "description": "Optional vendor or contract notes."
         },
+        "groupName": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional user-defined group label for grouping items."
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Custom display order index (0 to 100000)."
+        },
         "updatedBy": {
           "type": "string",
           "maxLength": 128,

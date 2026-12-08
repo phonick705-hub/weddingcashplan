@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PaymentMethod, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
 import { CATEGORY_COLORS, WEDDING_CATEGORIES } from '../data/initialData';
 import {
@@ -12,6 +12,8 @@ import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 interface ChecklistTableProps {
   items: WeddingExpenseItem[];
   selectedCategory: WeddingCategory | 'ALL';
+  highlightedItemId?: string | null;
+  filterResetKey?: number;
   onSelectCategory: (cat: WeddingCategory | 'ALL') => void;
   onToggleComplete: (id: string) => void;
   onEditItem: (item: WeddingExpenseItem) => void;
@@ -21,10 +23,13 @@ interface ChecklistTableProps {
 
 type CompletionFilter = 'all' | 'pending' | 'completed';
 type MethodFilter = 'all' | PaymentMethod;
+type SortMode = 'custom' | 'dueDate';
 
 export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   items,
   selectedCategory,
+  highlightedItemId,
+  filterResetKey = 0,
   onSelectCategory,
   onToggleComplete,
   onEditItem,
@@ -34,27 +39,80 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<CompletionFilter>('all');
   const [methodFilter, setMethodFilter] = useState<MethodFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('custom');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+
+  useEffect(() => {
+    if (filterResetKey === 0) return;
+    setSearchQuery('');
+    setStatusFilter('all');
+    setMethodFilter('all');
+  }, [filterResetKey]);
+
+  useEffect(() => {
+    if (!highlightedItemId) return;
+    const rowEl = rowRefs.current[highlightedItemId];
+    if (rowEl) {
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [highlightedItemId, items.length]);
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return items
-      .filter((item) => {
-        if (selectedCategory !== 'ALL' && item.category !== selectedCategory) return false;
-        if (statusFilter === 'pending' && item.completed) return false;
-        if (statusFilter === 'completed' && !item.completed) return false;
-        if (methodFilter !== 'all' && item.paymentMethod !== methodFilter) return false;
-        if (q) {
-          const hay = `${item.name} ${item.notes} ${item.category}`.toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
+    const filtered = items.filter((item) => {
+      if (selectedCategory !== 'ALL' && item.category !== selectedCategory) return false;
+      if (statusFilter === 'pending' && item.completed) return false;
+      if (statusFilter === 'completed' && !item.completed) return false;
+      if (methodFilter !== 'all' && item.paymentMethod !== methodFilter) return false;
+      if (q) {
+        const hay = `${item.groupName || ''} ${item.name} ${item.notes} ${item.category}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (sortMode === 'dueDate') {
+      return [...filtered].sort((a, b) => {
         if (a.completed !== b.completed) return a.completed ? 1 : -1;
         return (a.dueDate || '9999-99-99').localeCompare(b.dueDate || '9999-99-99');
       });
-  }, [items, selectedCategory, statusFilter, methodFilter, searchQuery]);
+    }
+
+    return filtered;
+  }, [items, selectedCategory, statusFilter, methodFilter, searchQuery, sortMode]);
+
+  const groupRuns = useMemo(() => {
+    const runs: Array<{ groupName: string; isStart: boolean; span: number }> = new Array(
+      filteredItems.length
+    );
+    if (sortMode !== 'custom') {
+      return filteredItems.map((item) => ({
+        groupName: (item.groupName || '').trim(),
+        isStart: true,
+        span: 1,
+      }));
+    }
+    let i = 0;
+    while (i < filteredItems.length) {
+      const g = (filteredItems[i].groupName || '').trim();
+      if (!g) {
+        runs[i] = { groupName: '', isStart: true, span: 1 };
+        i += 1;
+        continue;
+      }
+      let end = i + 1;
+      while (end < filteredItems.length && (filteredItems[end].groupName || '').trim() === g) {
+        end += 1;
+      }
+      const span = end - i;
+      for (let k = i; k < end; k += 1) {
+        runs[k] = { groupName: g, isStart: k === i, span };
+      }
+      i = end;
+    }
+    return runs;
+  }, [filteredItems, sortMode]);
 
   const filteredTotals = useMemo(() => {
     return filteredItems.reduce(
@@ -158,6 +216,28 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
                 </button>
               ))}
             </div>
+
+            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
+              {(
+                [
+                  { id: 'custom', label: '그룹·사용자순' },
+                  { id: 'dueDate', label: '일정 기한순' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSortMode(tab.id)}
+                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                    sortMode === tab.id
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -226,7 +306,8 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-medium text-slate-500">
-                <th className="py-3 pl-5 pr-2 w-12">완료</th>
+                <th className="py-3 pl-5 pr-3 whitespace-nowrap w-[112px]">그룹</th>
+                <th className="py-3 px-2 w-12">완료</th>
                 <th className="py-3 px-3">항목 및 메모</th>
                 <th className="py-3 px-3 whitespace-nowrap">일정 기한</th>
                 <th className="py-3 px-3 whitespace-nowrap">결제 수단 · 할부/영수증</th>
@@ -235,21 +316,46 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
-              {filteredItems.map((item) => {
+              {filteredItems.map((item, rowIndex) => {
                 const isConfirming = confirmDeleteId === item.id;
                 const hasOverrides =
                   item.monthlyOverrides && Object.keys(item.monthlyOverrides).length > 0;
                 const effInst = getEffectiveInstallments(item);
                 const monthlyPreview = getMonthlyPaymentPreview(item);
 
+                const isHighlighted = highlightedItemId === item.id;
+                const run = groupRuns[rowIndex] || { groupName: '', isStart: true, span: 1 };
+
                 return (
                   <tr
                     key={item.id}
+                    ref={(el) => {
+                      rowRefs.current[item.id] = el;
+                    }}
                     className={`hover:bg-slate-50/80 transition-colors ${
-                      item.completed ? 'bg-slate-50/30' : ''
+                      isHighlighted
+                        ? 'bg-emerald-50/80'
+                        : item.completed
+                        ? 'bg-slate-50/30'
+                        : ''
                     }`}
                   >
-                    <td className="py-3.5 pl-5 pr-2 align-top">
+                    {run.isStart && (
+                      <td
+                        rowSpan={run.span}
+                        className="py-3.5 pl-5 pr-3 align-top border-r border-slate-100 bg-slate-50/50 text-xs"
+                      >
+                        {run.groupName ? (
+                          <span className="inline-block font-semibold text-[#1B4D3E] break-keep">
+                            {run.groupName}
+                          </span>
+                        ) : (
+                          <span className="text-slate-300">-</span>
+                        )}
+                      </td>
+                    )}
+
+                    <td className="py-3.5 px-2 align-top">
                       <button
                         type="button"
                         onClick={() => onToggleComplete(item.id)}

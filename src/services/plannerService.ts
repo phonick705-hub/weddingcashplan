@@ -23,6 +23,36 @@ export interface CloudPlannerDoc extends CashflowSettings {
   memberEmails: string[];
 }
 
+export function sortExpenseItems(list: WeddingExpenseItem[]): WeddingExpenseItem[] {
+  const getOrderKey = (id: string): [number, number, string] => {
+    const templateMatch = /^w-(\d+)$/.exec(id);
+    if (templateMatch) {
+      return [0, Number(templateMatch[1]), id];
+    }
+    const createdMatch = /^w-(\d+)-/.exec(id);
+    if (createdMatch) {
+      return [1, Number(createdMatch[1]), id];
+    }
+    return [2, 0, id];
+  };
+
+  return [...list].sort((a, b) => {
+    const aHasOrder = typeof a.sortOrder === 'number' && Number.isFinite(a.sortOrder);
+    const bHasOrder = typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder);
+    if (aHasOrder && bHasOrder && a.sortOrder !== b.sortOrder) {
+      return (a.sortOrder as number) - (b.sortOrder as number);
+    }
+    if (aHasOrder !== bHasOrder) {
+      return aHasOrder ? -1 : 1;
+    }
+    const ka = getOrderKey(a.id);
+    const kb = getOrderKey(b.id);
+    if (ka[0] !== kb[0]) return ka[0] - kb[0];
+    if (ka[1] !== kb[1]) return ka[1] - kb[1];
+    return ka[2].localeCompare(kb[2]);
+  });
+}
+
 function sanitizeCategoryBudgets(
   budgets: Partial<Record<WeddingCategory, number>> | undefined
 ): Record<WeddingCategory, number> {
@@ -91,9 +121,14 @@ function sanitizeExpenseItem(item: WeddingExpenseItem, userUid: string) {
     dueDate: /^\d{4}-\d{2}-\d{2}$/.test(item.dueDate || '') ? item.dueDate : '',
     completed: Boolean(item.completed),
     notes: (item.notes || '').trim().slice(0, 500),
+    groupName: (item.groupName || '').trim().slice(0, 40),
     updatedBy: userUid,
     updatedAt: serverTimestamp(),
   };
+
+  if (typeof item.sortOrder === 'number' && Number.isFinite(item.sortOrder)) {
+    basePayload.sortOrder = Math.max(0, Math.min(100000, Math.round(item.sortOrder)));
+  }
 
   if (Object.keys(cleanOverrides).length > 0) {
     basePayload.monthlyOverrides = cleanOverrides;
@@ -148,7 +183,8 @@ export function subscribeUserPlanners(
 
 export function subscribePlannerItems(
   plannerId: string,
-  onItems: (items: WeddingExpenseItem[]) => void
+  onItems: (items: WeddingExpenseItem[]) => void,
+  onError?: (err: Error) => void
 ) {
   const path = `planners/${plannerId}/items`;
   return onSnapshot(
@@ -173,11 +209,17 @@ export function subscribePlannerItems(
           dueDate: String(data.dueDate || ''),
           completed: Boolean(data.completed),
           notes: String(data.notes || ''),
+          groupName: typeof data.groupName === 'string' ? data.groupName : '',
+          sortOrder:
+            typeof data.sortOrder === 'number' && Number.isFinite(data.sortOrder)
+              ? data.sortOrder
+              : undefined,
         };
       });
-      onItems(list);
+      onItems(sortExpenseItems(list));
     },
     (error) => {
+      if (onError) onError(error);
       handleFirestoreError(error, OperationType.LIST, path);
     }
   );
@@ -194,9 +236,11 @@ export async function createPersonalPlanner(
   const plannerId = `planner_${user.uid}`;
   const plannerPath = `planners/${plannerId}`;
   try {
-    const batch = writeBatch(db);
     const plannerRef = doc(db, 'planners', plannerId);
-    batch.set(plannerRef, {
+
+    // Create the parent planner document first so subcollection security rules
+    // checking exists(/planners/$(plannerId)) pass when seeding items.
+    await setDoc(plannerRef, {
       ownerUid: user.uid,
       ownerEmail: email,
       memberEmails: [email],
@@ -205,15 +249,18 @@ export async function createPersonalPlanner(
       updatedAt: serverTimestamp(),
     });
 
-    seedItems.forEach((item) => {
-      const safeId = /^[a-zA-Z0-9_-]+$/.test(item.id)
-        ? item.id
-        : `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      const itemRef = doc(db, 'planners', plannerId, 'items', safeId);
-      batch.set(itemRef, sanitizeExpenseItem(item, user.uid));
-    });
+    if (seedItems.length > 0) {
+      const batch = writeBatch(db);
+      seedItems.forEach((item, index) => {
+        const safeId = /^[a-zA-Z0-9_-]+$/.test(item.id)
+          ? item.id
+          : `w-${Date.now()}-${index}`;
+        const itemRef = doc(db, 'planners', plannerId, 'items', safeId);
+        batch.set(itemRef, sanitizeExpenseItem(item, user.uid));
+      });
+      await batch.commit();
+    }
 
-    await batch.commit();
     return plannerId;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, plannerPath);
@@ -297,17 +344,74 @@ export async function replacePlannerItemsBatch(
   const path = `planners/${plannerId}/items`;
   try {
     const existingSnap = await getDocs(collection(db, path));
-    const batch = writeBatch(db);
-    existingSnap.docs.forEach((d) => {
-      batch.delete(d.ref);
-    });
-    nextItems.forEach((item) => {
+    const prepared = nextItems.map((item, idx) => {
       const safeId = /^[a-zA-Z0-9_-]+$/.test(item.id)
         ? item.id
-        : `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-      batch.set(doc(db, path, safeId), sanitizeExpenseItem(item, userUid));
+        : `w-${Date.now()}-${idx}`;
+      return { safeId, payload: sanitizeExpenseItem(item, userUid) };
     });
-    await batch.commit();
+
+    const nextIdSet = new Set(prepared.map((p) => p.safeId));
+    const ops: Array<() => { type: 'delete'; ref: ReturnType<typeof doc> } | { type: 'set'; ref: ReturnType<typeof doc>; payload: Record<string, unknown> }> = [];
+
+    // Only delete documents not present in nextItems; existing IDs are overwritten in-place via set()
+    // because Firestore WriteBatch forbids deleting and setting the same document path in one batch.
+    existingSnap.docs.forEach((d) => {
+      if (!nextIdSet.has(d.id)) {
+        ops.push(() => ({ type: 'delete', ref: d.ref }));
+      }
+    });
+
+    prepared.forEach(({ safeId, payload }) => {
+      ops.push(() => ({ type: 'set', ref: doc(db, path, safeId), payload }));
+    });
+
+    const CHUNK_SIZE = 450;
+    for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const slice = ops.slice(i, i + CHUNK_SIZE);
+      slice.forEach((makeOp) => {
+        const op = makeOp();
+        if (op.type === 'delete') {
+          batch.delete(op.ref);
+        } else {
+          batch.set(op.ref, op.payload);
+        }
+      });
+      await batch.commit();
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function zeroPlannerItemAmountsBatch(
+  plannerId: string,
+  zeroedItems: WeddingExpenseItem[],
+  userUid: string
+): Promise<void> {
+  return updatePlannerItemsBatch(plannerId, zeroedItems, userUid);
+}
+
+export async function updatePlannerItemsBatch(
+  plannerId: string,
+  nextItems: WeddingExpenseItem[],
+  userUid: string
+): Promise<void> {
+  const path = `planners/${plannerId}/items`;
+  try {
+    const CHUNK_SIZE = 450;
+    for (let i = 0; i < nextItems.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      const slice = nextItems.slice(i, i + CHUNK_SIZE);
+      slice.forEach((item, idx) => {
+        const safeId = /^[a-zA-Z0-9_-]+$/.test(item.id)
+          ? item.id
+          : `w-${Date.now()}-${i + idx}`;
+        batch.set(doc(db, path, safeId), sanitizeExpenseItem(item, userUid));
+      });
+      await batch.commit();
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

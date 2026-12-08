@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CashflowSettings,
   MonthlyCashflowPoint,
@@ -12,19 +12,36 @@ import {
   getItemAmountForMonth,
   getMonthlyPaymentPreview,
 } from '../utils/calculations';
-import { Check, Download, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Download,
+  FolderPlus,
+  GripVertical,
+  Layers,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
 
 interface SpreadsheetLedgerProps {
   items: WeddingExpenseItem[];
   settings: CashflowSettings;
   cashflowPoints: MonthlyCashflowPoint[];
+  highlightedItemId?: string | null;
   onUpdateItem: (id: string, patch: Partial<WeddingExpenseItem>) => void;
   onEditItemModal: (item: WeddingExpenseItem) => void;
   onDeleteItem: (id: string) => void;
   onAddItemModal: () => void;
   onUpdateSettings: (patch: Partial<CashflowSettings>) => void;
-  onSetZeroSheet: () => void;
-  onRestoreSample: () => void;
+  onSetZeroSheet: () => Promise<void> | void;
+  onRestoreSample: () => Promise<void> | void;
+  onCommitItemsArrangement: (
+    nextItems: WeddingExpenseItem[],
+    noticeText?: string
+  ) => Promise<void> | void;
 }
 
 interface NumberInputCellProps {
@@ -75,10 +92,19 @@ const NumberInputCell: React.FC<NumberInputCellProps> = ({
   );
 };
 
+interface GroupRunInfo {
+  groupName: string;
+  isStart: boolean;
+  span: number;
+  startIndex: number;
+  groupTotalCost: number;
+}
+
 export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
   items,
   settings,
   cashflowPoints,
+  highlightedItemId,
   onUpdateItem,
   onEditItemModal,
   onDeleteItem,
@@ -86,6 +112,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
   onUpdateSettings,
   onSetZeroSheet,
   onRestoreSample,
+  onCommitItemsArrangement,
 }) => {
   const [editingCell, setEditingCell] = useState<{
     itemId: string;
@@ -93,6 +120,35 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     value: string;
   } | null>(null);
   const [confirmResetMode, setConfirmResetMode] = useState<'zero' | 'sample' | null>(null);
+  const [isResetting, setIsResetting] = useState(false);
+
+  // Ordering & Grouping state
+  const [isOrganizeMode, setIsOrganizeMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkGroupInput, setBulkGroupInput] = useState('');
+  const [editingGroupRunStart, setEditingGroupRunStart] = useState<number | null>(null);
+  const [editingGroupDraft, setEditingGroupDraft] = useState('');
+  const [assigningRowId, setAssigningRowId] = useState<string | null>(null);
+  const [assigningRowDraft, setAssigningRowDraft] = useState('');
+
+  // Drag-and-drop state
+  const [dragArmedId, setDragArmedId] = useState<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+
+  const rowRefs = useRef<Record<string, HTMLTableRowElement | null>>({});
+
+  useEffect(() => {
+    if (!highlightedItemId) return;
+    const rowEl = rowRefs.current[highlightedItemId];
+    if (rowEl) {
+      rowEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  }, [highlightedItemId, items.length]);
+
+  useEffect(() => {
+    setSelectedIds((prev) => prev.filter((id) => items.some((item) => item.id === id)));
+  }, [items]);
 
   const monthKeys = useMemo(() => cashflowPoints.map((p) => p.monthKey), [cashflowPoints]);
 
@@ -100,6 +156,173 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     () => items.reduce((sum, item) => sum + item.totalCost, 0),
     [items]
   );
+
+  const existingGroups = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    items.forEach((item) => {
+      const g = (item.groupName || '').trim();
+      if (g && !seen.has(g)) {
+        seen.add(g);
+        list.push(g);
+      }
+    });
+    return list;
+  }, [items]);
+
+  // Precompute contiguous group spans for leftmost merged column
+  const groupRuns = useMemo<GroupRunInfo[]>(() => {
+    const result: GroupRunInfo[] = new Array(items.length);
+    let i = 0;
+    while (i < items.length) {
+      const g = (items[i].groupName || '').trim();
+      if (!g) {
+        result[i] = {
+          groupName: '',
+          isStart: true,
+          span: 1,
+          startIndex: i,
+          groupTotalCost: items[i].totalCost,
+        };
+        i += 1;
+        continue;
+      }
+      let end = i + 1;
+      let sum = items[i].totalCost;
+      while (end < items.length && (items[end].groupName || '').trim() === g) {
+        sum += items[end].totalCost;
+        end += 1;
+      }
+      const span = end - i;
+      for (let k = i; k < end; k += 1) {
+        result[k] = {
+          groupName: g,
+          isStart: k === i,
+          span,
+          startIndex: i,
+          groupTotalCost: sum,
+        };
+      }
+      i = end;
+    }
+    return result;
+  }, [items]);
+
+  const moveItemByIndex = (fromIdx: number, toIdx: number) => {
+    if (
+      fromIdx < 0 ||
+      toIdx < 0 ||
+      fromIdx >= items.length ||
+      toIdx >= items.length ||
+      fromIdx === toIdx
+    ) {
+      return;
+    }
+    const next = [...items];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    void onCommitItemsArrangement(next);
+  };
+
+  const moveGroupBlock = (startIndex: number, span: number, direction: 'up' | 'down') => {
+    if (direction === 'up') {
+      if (startIndex <= 0) return;
+      const prevRunStart = groupRuns[startIndex - 1].startIndex;
+      const next = [...items];
+      const block = next.splice(startIndex, span);
+      next.splice(prevRunStart, 0, ...block);
+      void onCommitItemsArrangement(next);
+    } else {
+      const blockEnd = startIndex + span;
+      if (blockEnd >= items.length) return;
+      const nextRunSpan = groupRuns[blockEnd].span;
+      const next = [...items];
+      const block = next.splice(startIndex, span);
+      next.splice(startIndex + nextRunSpan, 0, ...block);
+      void onCommitItemsArrangement(next);
+    }
+  };
+
+  const handleRenameGroupRun = (startIndex: number, span: number, nextNameRaw: string) => {
+    const clean = nextNameRaw.trim().slice(0, 40);
+    const next = items.map((item, idx) =>
+      idx >= startIndex && idx < startIndex + span ? { ...item, groupName: clean } : item
+    );
+    setEditingGroupRunStart(null);
+    void onCommitItemsArrangement(
+      next,
+      clean ? `그룹 이름이 '${clean}'(으)로 변경되었습니다.` : '그룹 지정이 해제되었습니다.'
+    );
+  };
+
+  const assignGroupAndCluster = (targetIds: string[], rawGroupName: string) => {
+    const clean = rawGroupName.trim().slice(0, 40);
+    const targetSet = new Set(targetIds);
+    if (targetSet.size === 0) return;
+
+    const updatedSelected = items
+      .filter((i) => targetSet.has(i.id))
+      .map((i) => ({ ...i, groupName: clean }));
+
+    if (!clean) {
+      // Ungroup in place
+      const next = items.map((item) =>
+        targetSet.has(item.id) ? { ...item, groupName: '' } : item
+      );
+      void onCommitItemsArrangement(next, `${targetSet.size}개 항목의 그룹이 해제되었습니다.`);
+      return;
+    }
+
+    const remaining = items.filter((i) => !targetSet.has(i.id));
+    // Find if an existing group with the same name already exists among remaining items
+    let insertIdx = -1;
+    for (let i = remaining.length - 1; i >= 0; i -= 1) {
+      if ((remaining[i].groupName || '').trim() === clean) {
+        insertIdx = i + 1;
+        break;
+      }
+    }
+
+    if (insertIdx === -1) {
+      // Insert at the original position of the first selected item
+      const firstOrigIdx = items.findIndex((i) => targetSet.has(i.id));
+      let precedingRemaining = 0;
+      for (let i = 0; i < firstOrigIdx; i += 1) {
+        if (!targetSet.has(items[i].id)) precedingRemaining += 1;
+      }
+      insertIdx = precedingRemaining;
+    }
+
+    const next = [
+      ...remaining.slice(0, insertIdx),
+      ...updatedSelected,
+      ...remaining.slice(insertIdx),
+    ];
+    void onCommitItemsArrangement(
+      next,
+      `${updatedSelected.length}개 항목을 '${clean}' 그룹으로 묶었습니다.`
+    );
+  };
+
+  const handleBulkGroupSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (selectedIds.length === 0 || !bulkGroupInput.trim()) return;
+    assignGroupAndCluster(selectedIds, bulkGroupInput);
+    setSelectedIds([]);
+    setBulkGroupInput('');
+  };
+
+  const handleBulkUngroup = () => {
+    if (selectedIds.length === 0) return;
+    assignGroupAndCluster(selectedIds, '');
+    setSelectedIds([]);
+  };
+
+  const toggleSelectRow = (id: string) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
 
   const handleMonthCellCommit = () => {
     if (!editingCell) return;
@@ -144,6 +367,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
   const handleExportCSV = () => {
     const header = [
+      '그룹',
       '구분',
       '항목',
       '결제수단',
@@ -167,6 +391,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           : '현금영수증 미발행';
 
       rows.push([
+        item.groupName || '-',
         '결혼지출',
         item.name,
         methodLabel,
@@ -180,6 +405,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
     rows.push([
       '고정지출',
+      '고정지출',
       '월 고정 생활비',
       '-',
       '매월',
@@ -189,6 +415,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
       ...cashflowPoints.map((p) => String(p.livingExpense)),
     ]);
     rows.push([
+      '합계',
       '합계',
       '결혼 지출 소계',
       '-',
@@ -200,6 +427,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     ]);
     rows.push([
       '합계',
+      '합계',
       '지출계 (결혼+생활비)',
       '-',
       '-',
@@ -209,6 +437,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
       ...cashflowPoints.map((p) => String(p.totalExpense)),
     ]);
     rows.push([
+      '수입',
       '수입',
       '남편 월급',
       '-',
@@ -220,6 +449,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     ]);
     rows.push([
       '수입',
+      '수입',
       '남편 기타수입',
       '-',
       '-',
@@ -229,6 +459,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
       ...monthKeys.map(() => String(settings.husbandOtherIncome)),
     ]);
     rows.push([
+      '수입',
       '수입',
       '아내 월급',
       '-',
@@ -240,6 +471,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     ]);
     rows.push([
       '수입',
+      '수입',
       '아내 기타수입',
       '-',
       '-',
@@ -249,6 +481,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
       ...monthKeys.map(() => String(settings.wifeOtherIncome)),
     ]);
     rows.push([
+      '수입',
       '수입',
       '예상 축의금',
       '-',
@@ -260,6 +493,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     ]);
     rows.push([
       '합계',
+      '합계',
       '수입계',
       '-',
       '-',
@@ -270,6 +504,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
     ]);
     rows.push([
       '현금흐름',
+      '현금흐름',
       '수입 - 지출',
       '-',
       '-',
@@ -279,6 +514,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
       ...cashflowPoints.map((p) => String(p.netCashflow)),
     ]);
     rows.push([
+      '현금흐름',
       '현금흐름',
       '누적 여유자금 (초기자금 포함)',
       '-',
@@ -315,7 +551,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
             </h2>
             <span className="text-xs text-slate-400">·</span>
             <span className="text-xs text-slate-500">
-              카드(할부 개월별 분할) 또는 현금(현금영수증 체크)을 선택하면 월별 지출이 자동 계산됩니다.
+              가장 왼편의 그룹과 행 순서를 직접 편집하거나 드래그해 정리할 수 있습니다.
             </span>
           </div>
         </div>
@@ -350,6 +586,23 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
           <button
             type="button"
+            onClick={() => {
+              setIsOrganizeMode((v) => !v);
+              setSelectedIds([]);
+              setAssigningRowId(null);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
+              isOrganizeMode
+                ? 'bg-[#1B4D3E]/10 text-[#1B4D3E] border-[#1B4D3E]/30'
+                : 'text-slate-700 bg-slate-50 hover:bg-slate-100 border-slate-200'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            {isOrganizeMode ? '그룹·순서 편집 완료' : '그룹·순서 편집'}
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportCSV}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
           >
@@ -358,27 +611,47 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           </button>
 
           {confirmResetMode ? (
-            <div className="inline-flex items-center gap-1.5 bg-slate-100 px-2.5 py-1 rounded-lg text-xs">
-              <span className="text-slate-700">
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs border ${
+                confirmResetMode === 'zero'
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : 'bg-slate-100 border-slate-200 text-slate-800'
+              }`}
+            >
+              <span className="font-medium">
                 {confirmResetMode === 'zero'
-                  ? '모든 금액을 0원으로 초기화할까요?'
+                  ? '결혼 지출 항목 금액만 0원으로 초기화할까요? (생활비·수입 유지)'
                   : '예시 금액으로 채울까요?'}
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  if (confirmResetMode === 'zero') onSetZeroSheet();
-                  else onRestoreSample();
-                  setConfirmResetMode(null);
+                disabled={isResetting}
+                onClick={async () => {
+                  setIsResetting(true);
+                  try {
+                    if (confirmResetMode === 'zero') {
+                      await onSetZeroSheet();
+                    } else {
+                      await onRestoreSample();
+                    }
+                    setConfirmResetMode(null);
+                  } finally {
+                    setIsResetting(false);
+                  }
                 }}
-                className="px-2 py-0.5 bg-[#1B4D3E] text-white rounded font-medium"
+                className={`px-2.5 py-1 text-white rounded font-medium disabled:opacity-50 ${
+                  confirmResetMode === 'zero'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-[#1B4D3E] hover:bg-[#153D31]'
+                }`}
               >
-                확인
+                {isResetting ? '처리 중...' : '확인'}
               </button>
               <button
                 type="button"
+                disabled={isResetting}
                 onClick={() => setConfirmResetMode(null)}
-                className="px-1.5 py-0.5 text-slate-500 hover:text-slate-900"
+                className="px-1.5 py-1 text-slate-600 hover:text-slate-900 disabled:opacity-50"
               >
                 취소
               </button>
@@ -414,15 +687,87 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
         </div>
       </div>
 
+      {/* Bulk Grouping & Reorder Bar (visible when organize mode is active) */}
+      {isOrganizeMode && (
+        <div className="px-4 sm:px-6 py-3 bg-emerald-50/60 border-b border-emerald-200/80 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="text-xs text-slate-700 space-y-1">
+            <div className="font-semibold text-[#1B4D3E]">
+              항목 선택 그룹화 및 순서 조정 ({selectedIds.length}개 선택됨)
+            </div>
+            <p className="text-[11px] text-slate-600">
+              원하는 항목 왼쪽의 체크박스를 여러 개 선택한 뒤 그룹 이름을 입력하면 자동으로 묶여 가장 왼편에 표시됩니다. 핸들 드래그 또는 ▲/▼ 버튼으로 순서도 변경할 수 있습니다.
+            </p>
+          </div>
+
+          <form
+            onSubmit={handleBulkGroupSubmit}
+            className="flex flex-wrap items-center gap-2 shrink-0"
+          >
+            <input
+              type="text"
+              maxLength={40}
+              value={bulkGroupInput}
+              onChange={(e) => setBulkGroupInput(e.target.value)}
+              placeholder="새 그룹명 (예: 스드메, 예식)"
+              aria-label="선택 항목 그룹 이름"
+              className="w-44 px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-900 focus:outline-none focus:ring-1 focus:ring-[#1B4D3E]"
+            />
+            {existingGroups.slice(0, 5).map((g) => (
+              <button
+                key={g}
+                type="button"
+                onClick={() => setBulkGroupInput(g)}
+                className={`px-2 py-1 text-[11px] rounded border transition-colors ${
+                  bulkGroupInput.trim() === g
+                    ? 'bg-[#1B4D3E] text-white border-[#1B4D3E]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {g}
+              </button>
+            ))}
+            <button
+              type="submit"
+              disabled={selectedIds.length === 0 || !bulkGroupInput.trim()}
+              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#153D31] disabled:opacity-40 rounded-lg whitespace-nowrap"
+            >
+              <FolderPlus className="w-3.5 h-3.5" />
+              선택 항목 그룹화
+            </button>
+            {selectedIds.length > 0 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleBulkUngroup}
+                  className="px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg whitespace-nowrap"
+                >
+                  그룹 해제
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIds([])}
+                  className="px-2 py-1.5 text-xs text-slate-500 hover:text-slate-900"
+                >
+                  선택 취소
+                </button>
+              </>
+            )}
+          </form>
+        </div>
+      )}
+
       {/* Horizontal Cashflow Spreadsheet */}
       <div className="overflow-x-auto relative">
         <table className="border-collapse text-xs w-max min-w-full">
           <thead>
             <tr className="bg-slate-100 border-b border-slate-300 text-slate-700 font-semibold">
-              <th className="sticky left-0 z-20 bg-slate-100 border-r border-slate-200 py-2.5 px-3 text-left min-w-[162px] w-[162px]">
+              <th className="sticky left-0 z-20 bg-slate-100 border-r border-slate-200 py-2.5 px-2.5 text-left min-w-[124px] w-[124px]">
+                그룹
+              </th>
+              <th className="sm:sticky sm:left-[124px] sm:z-20 bg-slate-100 border-r border-slate-200 py-2.5 px-2.5 text-left min-w-[206px] w-[206px]">
                 항목
               </th>
-              <th className="sm:sticky sm:left-[162px] sm:z-20 bg-slate-100 border-r border-slate-200 py-2.5 px-2 text-right min-w-[106px] w-[106px]">
+              <th className="md:sticky md:left-[330px] md:z-20 bg-slate-100 border-r border-slate-200 py-2.5 px-2 text-right min-w-[106px] w-[106px]">
                 총비용
               </th>
               <th className="bg-slate-100 border-r border-slate-200 py-2.5 px-2 text-center min-w-[74px] w-[74px]">
@@ -451,24 +796,249 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           <tbody className="divide-y divide-slate-200">
             <tr className="bg-slate-50/90">
               <td
-                colSpan={6 + monthKeys.length}
+                colSpan={7 + monthKeys.length}
                 className="py-1.5 px-3 text-[11px] font-semibold text-slate-600"
               >
-                결혼 지출 ({items.length}개 항목 · 합계 {formatCompactKRW(totalWeddingSum)}) — 노란 입력 셀을 수정하거나 개별 월 셀을 클릭해 직접 조정하세요
+                결혼 지출 ({items.length}개 항목 · 합계 {formatCompactKRW(totalWeddingSum)}) — 좌측 그룹 셀 클릭으로 이름 변경·이동, 행 드래그 또는 ▲/▼로 순서를 변경할 수 있습니다
               </td>
             </tr>
 
-            {items.map((item) => {
+            {items.map((item, idx) => {
               const hasOverrides =
                 item.monthlyOverrides && Object.keys(item.monthlyOverrides).length > 0;
               const monthlyPreview = getMonthlyPaymentPreview(item);
+              const isHighlighted = highlightedItemId === item.id;
+              const run = groupRuns[idx];
+              const isSelected = selectedIds.includes(item.id);
+              const isDragging = draggingId === item.id;
+              const isDragTarget = dragOverId === item.id && draggingId !== item.id;
 
               return (
-                <tr key={item.id} className="hover:bg-slate-50/70 group">
-                  {/* Sticky Col 1: Name + Complete */}
-                  <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-200 py-1.5 px-2.5">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
+                <tr
+                  key={item.id}
+                  ref={(el) => {
+                    rowRefs.current[item.id] = el;
+                  }}
+                  draggable={dragArmedId === item.id}
+                  onDragStart={(e) => {
+                    if (dragArmedId !== item.id) {
+                      e.preventDefault();
+                      return;
+                    }
+                    setDraggingId(item.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', item.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggingId) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverId !== item.id) setDragOverId(item.id);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (draggingId && draggingId !== item.id) {
+                      const fromIdx = items.findIndex((i) => i.id === draggingId);
+                      if (fromIdx !== -1) {
+                        moveItemByIndex(fromIdx, idx);
+                      }
+                    }
+                    setDragArmedId(null);
+                    setDraggingId(null);
+                    setDragOverId(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragArmedId(null);
+                    setDraggingId(null);
+                    setDragOverId(null);
+                  }}
+                  className={`hover:bg-slate-50/70 group transition-colors ${
+                    isHighlighted ? 'bg-emerald-50/80' : ''
+                  } ${isDragging ? 'opacity-45' : ''} ${
+                    isDragTarget ? 'outline-2 outline-[#1B4D3E] -outline-offset-2' : ''
+                  }`}
+                >
+                  {/* Sticky Col 1 (Leftmost): Group */}
+                  {isOrganizeMode ? (
+                    <td
+                      className={`sticky left-0 z-10 border-r border-slate-200 py-1 px-1.5 ${
+                        isSelected ? 'bg-emerald-50/90' : 'bg-slate-50/70'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectRow(item.id)}
+                          aria-label={`${item.name} 그룹화 선택`}
+                          className="w-3.5 h-3.5 accent-[#1B4D3E] rounded shrink-0 cursor-pointer"
+                        />
+                        <input
+                          type="text"
+                          list="wedding-group-options"
+                          maxLength={40}
+                          value={
+                            assigningRowId === item.id
+                              ? assigningRowDraft
+                              : item.groupName || ''
+                          }
+                          placeholder="미지정"
+                          aria-label={`${item.name} 그룹 입력`}
+                          onFocus={() => {
+                            setAssigningRowId(item.id);
+                            setAssigningRowDraft(item.groupName || '');
+                          }}
+                          onChange={(e) => setAssigningRowDraft(e.target.value)}
+                          onBlur={() => {
+                            if (assigningRowId === item.id) {
+                              const trimmed = assigningRowDraft.trim();
+                              if (trimmed !== (item.groupName || '').trim()) {
+                                assignGroupAndCluster([item.id], trimmed);
+                              }
+                              setAssigningRowId(null);
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              (e.currentTarget as HTMLInputElement).blur();
+                            }
+                            if (e.key === 'Escape') {
+                              setAssigningRowId(null);
+                            }
+                          }}
+                          className="w-full min-w-0 bg-white border border-slate-200 rounded px-1.5 py-0.5 text-[11px] font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-[#1B4D3E]"
+                        />
+                      </div>
+                    </td>
+                  ) : run.isStart ? (
+                    run.groupName ? (
+                      <td
+                        rowSpan={run.span}
+                        className="sticky left-0 z-10 bg-slate-50/95 border-r border-slate-200 py-2 px-2 align-middle"
+                      >
+                        {editingGroupRunStart === run.startIndex ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            maxLength={40}
+                            value={editingGroupDraft}
+                            onChange={(e) => setEditingGroupDraft(e.target.value)}
+                            onBlur={() =>
+                              handleRenameGroupRun(run.startIndex, run.span, editingGroupDraft)
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                handleRenameGroupRun(run.startIndex, run.span, editingGroupDraft);
+                              }
+                              if (e.key === 'Escape') {
+                                setEditingGroupRunStart(null);
+                              }
+                            }}
+                            aria-label="그룹 이름 수정"
+                            className="w-full bg-white border border-[#1B4D3E] rounded px-1.5 py-1 text-[11px] font-semibold text-slate-900 focus:outline-none"
+                          />
+                        ) : (
+                          <div className="space-y-1 group/grp">
+                            <div className="flex items-start justify-between gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingGroupRunStart(run.startIndex);
+                                  setEditingGroupDraft(run.groupName);
+                                }}
+                                title="클릭하여 그룹 이름 수정"
+                                className="text-left text-[11px] font-semibold text-[#1B4D3E] hover:underline leading-tight break-keep"
+                              >
+                                {run.groupName}
+                              </button>
+                              <div className="flex items-center gap-0.5 opacity-0 group-hover/grp:opacity-100 transition-opacity shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={run.startIndex === 0}
+                                  onClick={() => moveGroupBlock(run.startIndex, run.span, 'up')}
+                                  aria-label={`${run.groupName} 그룹 위로 이동`}
+                                  className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                                >
+                                  <ArrowUp className="w-3 h-3" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={run.startIndex + run.span >= items.length}
+                                  onClick={() => moveGroupBlock(run.startIndex, run.span, 'down')}
+                                  aria-label={`${run.groupName} 그룹 아래로 이동`}
+                                  className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                                >
+                                  <ArrowDown className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
+                            <div className="text-[10px] text-slate-500 font-mono tabular-nums leading-tight">
+                              {run.span}건 · {formatCompactKRW(run.groupTotalCost)}
+                            </div>
+                          </div>
+                        )}
+                      </td>
+                    ) : (
+                      <td className="sticky left-0 z-10 bg-white group-hover:bg-slate-50 border-r border-slate-200 py-1 px-2">
+                        {assigningRowId === item.id ? (
+                          <input
+                            type="text"
+                            autoFocus
+                            list="wedding-group-options"
+                            maxLength={40}
+                            value={assigningRowDraft}
+                            placeholder="그룹명 입력"
+                            onChange={(e) => setAssigningRowDraft(e.target.value)}
+                            onBlur={() => {
+                              const trimmed = assigningRowDraft.trim();
+                              if (trimmed) assignGroupAndCluster([item.id], trimmed);
+                              setAssigningRowId(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') {
+                                const trimmed = assigningRowDraft.trim();
+                                if (trimmed) assignGroupAndCluster([item.id], trimmed);
+                                setAssigningRowId(null);
+                              }
+                              if (e.key === 'Escape') setAssigningRowId(null);
+                            }}
+                            className="w-full bg-white border border-[#1B4D3E] rounded px-1.5 py-0.5 text-[11px] text-slate-900 focus:outline-none"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setAssigningRowId(item.id);
+                              setAssigningRowDraft('');
+                            }}
+                            className="text-[11px] text-slate-400 hover:text-[#1B4D3E] hover:underline whitespace-nowrap"
+                          >
+                            + 그룹 지정
+                          </button>
+                        )}
+                      </td>
+                    )
+                  ) : null}
+
+                  {/* Sticky Col 2: Reorder Handle + Complete + Name */}
+                  <td
+                    className={`sm:sticky sm:left-[124px] sm:z-10 group-hover:bg-slate-50 border-r border-slate-200 py-1.5 px-2 ${
+                      isHighlighted ? 'bg-emerald-50' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <span
+                          onMouseDown={() => setDragArmedId(item.id)}
+                          onMouseUp={() => setDragArmedId(null)}
+                          title="드래그해 순서 변경"
+                          className={`cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-600 shrink-0 ${
+                            isOrganizeMode ? 'opacity-100' : 'opacity-40 group-hover:opacity-100'
+                          }`}
+                        >
+                          <GripVertical className="w-3.5 h-3.5" />
+                        </span>
+
                         <button
                           type="button"
                           onClick={() => onUpdateItem(item.id, { completed: !item.completed })}
@@ -493,7 +1063,29 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                         </button>
                       </div>
 
-                      <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+                      <div
+                        className={`items-center gap-0.5 shrink-0 ${
+                          isOrganizeMode ? 'flex' : 'hidden group-hover:flex'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => moveItemByIndex(idx, idx - 1)}
+                          aria-label={`${item.name} 위로 이동`}
+                          className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === items.length - 1}
+                          onClick={() => moveItemByIndex(idx, idx + 1)}
+                          aria-label={`${item.name} 아래로 이동`}
+                          className="p-0.5 text-slate-400 hover:text-slate-800 disabled:opacity-25"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => onEditItemModal(item)}
@@ -514,8 +1106,8 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     </div>
                   </td>
 
-                  {/* Col 2: 총비용 */}
-                  <td className="sm:sticky sm:left-[162px] sm:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
+                  {/* Col 3: 총비용 */}
+                  <td className="md:sticky md:left-[330px] md:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
                     <NumberInputCell
                       value={item.totalCost}
                       ariaLabel={`${item.name} 총비용`}
@@ -529,7 +1121,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     />
                   </td>
 
-                  {/* Col 3: 결제수단 (카드 / 현금) */}
+                  {/* Col 4: 결제수단 (카드 / 현금) */}
                   <td className="bg-amber-50/55 border-r border-slate-200 py-0.5 px-1 text-center">
                     <select
                       aria-label={`${item.name} 결제수단`}
@@ -546,7 +1138,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     </select>
                   </td>
 
-                  {/* Col 4: 시작 월 */}
+                  {/* Col 5: 시작 월 */}
                   <td className="bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
                     <input
                       type="month"
@@ -562,7 +1154,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     />
                   </td>
 
-                  {/* Col 5: 카드 -> 할부 여부 & 개월 / 현금 -> 현금영수증 체크 */}
+                  {/* Col 6: 카드 -> 할부 여부 & 개월 / 현금 -> 현금영수증 체크 */}
                   <td className="bg-amber-50/55 border-r border-slate-200 py-0.5 px-1.5">
                     {hasOverrides ? (
                       <div className="flex items-center justify-center gap-1.5">
@@ -662,7 +1254,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                     )}
                   </td>
 
-                  {/* Col 6: 월 납입액 미리보기 */}
+                  {/* Col 7: 월 납입액 미리보기 */}
                   <td className="bg-slate-50/70 border-r-2 border-slate-300 py-1.5 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
                     {hasOverrides
                       ? '직접입력'
@@ -733,10 +1325,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {/* Row: 결혼 지출 소계 */}
             <tr className="bg-slate-50 font-semibold border-t-2 border-slate-300">
-              <td className="sticky left-0 z-10 bg-slate-50 border-r border-slate-200 py-2 px-3 text-slate-800">
+              <td className="sticky left-0 z-10 bg-slate-50 border-r border-slate-200 py-2 px-2.5 text-[11px] text-slate-500">
+                소계
+              </td>
+              <td className="sm:sticky sm:left-[124px] sm:z-10 bg-slate-50 border-r border-slate-200 py-2 px-2.5 text-slate-800">
                 결혼 지출 소계
               </td>
-              <td className="sm:sticky sm:left-[162px] sm:z-10 bg-slate-50 border-r border-slate-200 py-2 px-2 text-right font-mono tabular-nums text-slate-900">
+              <td className="md:sticky md:left-[330px] md:z-10 bg-slate-50 border-r border-slate-200 py-2 px-2 text-right font-mono tabular-nums text-slate-900">
                 {formatNum(totalWeddingSum)}
               </td>
               <td className="bg-slate-50 border-r border-slate-200" />
@@ -755,10 +1350,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {/* Row: 월 고정 생활비 */}
             <tr className="bg-white">
-              <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-1.5 px-3 text-slate-700 font-medium">
+              <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-1.5 px-2.5 text-[11px] text-slate-400">
+                고정지출
+              </td>
+              <td className="sm:sticky sm:left-[124px] sm:z-10 bg-white border-r border-slate-200 py-1.5 px-2.5 text-slate-700 font-medium">
                 월 고정 생활비
               </td>
-              <td className="sm:sticky sm:left-[162px] sm:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
+              <td className="md:sticky md:left-[330px] md:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
                 <NumberInputCell
                   value={settings.monthlyLivingExpense}
                   ariaLabel="월 고정 생활비"
@@ -788,10 +1386,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {/* Row: 지출계 */}
             <tr className="font-semibold border-t border-slate-300">
-              <td className="sticky left-0 z-10 bg-slate-100 border-r border-slate-200 py-2 px-3 text-slate-900">
+              <td className="sticky left-0 z-10 bg-slate-100 border-r border-slate-200 py-2 px-2.5 text-[11px] text-slate-500">
+                지출합계
+              </td>
+              <td className="sm:sticky sm:left-[124px] sm:z-10 bg-slate-100 border-r border-slate-200 py-2 px-2.5 text-slate-900">
                 지출계 (결혼+생활비)
               </td>
-              <td className="sm:sticky sm:left-[162px] sm:z-10 bg-slate-100 border-r border-slate-200 py-2 px-2 text-right font-mono text-slate-500">
+              <td className="md:sticky md:left-[330px] md:z-10 bg-slate-100 border-r border-slate-200 py-2 px-2 text-right font-mono text-slate-500">
                 -
               </td>
               <td className="bg-slate-100 border-r border-slate-200" />
@@ -819,7 +1420,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
             {/* Section Header: 수입 */}
             <tr className="bg-slate-50/90 border-t-2 border-slate-300">
               <td
-                colSpan={6 + monthKeys.length}
+                colSpan={7 + monthKeys.length}
                 className="py-1.5 px-3 text-[11px] font-semibold text-slate-600"
               >
                 수입 및 예상 축의금
@@ -828,31 +1429,38 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {[
               {
+                group: '수입',
                 label: '남편 · 월급',
                 value: settings.husbandSalary,
                 key: 'husbandSalary' as const,
               },
               {
+                group: '수입',
                 label: '남편 · 기타수입',
                 value: settings.husbandOtherIncome,
                 key: 'husbandOtherIncome' as const,
               },
               {
+                group: '수입',
                 label: '아내 · 월급',
                 value: settings.wifeSalary,
                 key: 'wifeSalary' as const,
               },
               {
+                group: '수입',
                 label: '아내 · 기타수입',
                 value: settings.wifeOtherIncome,
                 key: 'wifeOtherIncome' as const,
               },
             ].map((row) => (
               <tr key={row.key} className="bg-white">
-                <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-1.5 px-3 text-slate-700">
+                <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-1.5 px-2.5 text-[11px] text-slate-400">
+                  {row.group}
+                </td>
+                <td className="sm:sticky sm:left-[124px] sm:z-10 bg-white border-r border-slate-200 py-1.5 px-2.5 text-slate-700">
                   {row.label}
                 </td>
-                <td className="sm:sticky sm:left-[162px] sm:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
+                <td className="md:sticky md:left-[330px] md:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
                   <NumberInputCell
                     value={row.value}
                     ariaLabel={row.label}
@@ -882,10 +1490,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {/* 예상 축의금 */}
             <tr className="bg-white">
-              <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-1.5 px-3 text-slate-800 font-medium">
+              <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-1.5 px-2.5 text-[11px] text-slate-400">
+                축의금
+              </td>
+              <td className="sm:sticky sm:left-[124px] sm:z-10 bg-white border-r border-slate-200 py-1.5 px-2.5 text-slate-800 font-medium">
                 예상 축의금
               </td>
-              <td className="sm:sticky sm:left-[162px] sm:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
+              <td className="md:sticky md:left-[330px] md:z-10 bg-amber-50/55 border-r border-slate-200 py-0.5 px-1">
                 <NumberInputCell
                   value={settings.weddingGiftAmount}
                   ariaLabel="예상 축의금"
@@ -949,10 +1560,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {/* Row: 수입계 */}
             <tr className="bg-slate-50 font-semibold border-t border-slate-300">
-              <td className="sticky left-0 z-10 bg-slate-50 border-r border-slate-200 py-2 px-3 text-slate-900">
+              <td className="sticky left-0 z-10 bg-slate-50 border-r border-slate-200 py-2 px-2.5 text-[11px] text-slate-500">
+                수입합계
+              </td>
+              <td className="sm:sticky sm:left-[124px] sm:z-10 bg-slate-50 border-r border-slate-200 py-2 px-2.5 text-slate-900">
                 수입계
               </td>
-              <td className="sm:sticky sm:left-[162px] sm:z-10 bg-slate-50 border-r border-slate-200 py-2 px-2 text-right font-mono text-slate-500">
+              <td className="md:sticky md:left-[330px] md:z-10 bg-slate-50 border-r border-slate-200 py-2 px-2 text-right font-mono text-slate-500">
                 -
               </td>
               <td className="bg-slate-50 border-r border-slate-200" />
@@ -973,10 +1587,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {/* Row: 수입 - 지출 */}
             <tr className="font-semibold border-t border-slate-200">
-              <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-2 px-3 text-slate-900">
+              <td className="sticky left-0 z-10 bg-white border-r border-slate-200 py-2 px-2.5 text-[11px] text-slate-400">
+                현금흐름
+              </td>
+              <td className="sm:sticky sm:left-[124px] sm:z-10 bg-white border-r border-slate-200 py-2 px-2.5 text-slate-900">
                 수입 - 지출 (월 순수지)
               </td>
-              <td className="sm:sticky sm:left-[162px] sm:z-10 bg-white border-r border-slate-200 py-2 px-2 text-right font-mono text-slate-400">
+              <td className="md:sticky md:left-[330px] md:z-10 bg-white border-r border-slate-200 py-2 px-2 text-right font-mono text-slate-400">
                 -
               </td>
               <td className="bg-white border-r border-slate-200" />
@@ -999,12 +1616,15 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
             {/* Row: 누적 여유자금 */}
             <tr className="font-bold border-t-2 border-slate-300">
-              <td className="sticky left-0 z-10 bg-slate-100 border-r border-slate-200 py-2.5 px-3 text-slate-900">
+              <td className="sticky left-0 z-10 bg-slate-100 border-r border-slate-200 py-2.5 px-2.5 text-[11px] text-slate-500">
+                누적잔액
+              </td>
+              <td className="sm:sticky sm:left-[124px] sm:z-10 bg-slate-100 border-r border-slate-200 py-2.5 px-2.5 text-slate-900">
                 누적 여유자금 (초기자금 포함)
               </td>
               <td
                 title="부부합산 초기 여유자금"
-                className="sm:sticky sm:left-[162px] sm:z-10 bg-amber-50/80 border-r border-slate-200 py-1 px-1"
+                className="md:sticky md:left-[330px] md:z-10 bg-amber-50/80 border-r border-slate-200 py-1 px-1"
               >
                 <NumberInputCell
                   value={settings.initialSavings}
@@ -1035,6 +1655,12 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
           </tbody>
         </table>
       </div>
+
+      <datalist id="wedding-group-options">
+        {existingGroups.map((g) => (
+          <option key={g} value={g} />
+        ))}
+      </datalist>
     </section>
   );
 };

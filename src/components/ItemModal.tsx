@@ -9,8 +9,9 @@ interface ItemModalProps {
   editingItem: WeddingExpenseItem | null;
   defaultCategory?: WeddingCategory;
   defaultStartMonth?: string;
+  existingGroups?: string[];
   onClose: () => void;
-  onSave: (item: Omit<WeddingExpenseItem, 'id'>, existingId?: string) => void;
+  onSave: (item: Omit<WeddingExpenseItem, 'id'>, existingId?: string) => Promise<void> | void;
 }
 
 export const ItemModal: React.FC<ItemModalProps> = ({
@@ -18,11 +19,13 @@ export const ItemModal: React.FC<ItemModalProps> = ({
   editingItem,
   defaultCategory = '웨딩홀',
   defaultStartMonth = '2026-11',
+  existingGroups = [],
   onClose,
   onSave,
 }) => {
   const [name, setName] = useState('');
   const [category, setCategory] = useState<WeddingCategory>(defaultCategory);
+  const [groupName, setGroupName] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('card');
   const [isInstallment, setIsInstallment] = useState(false);
   const [installments, setInstallments] = useState('3');
@@ -33,15 +36,18 @@ export const ItemModal: React.FC<ItemModalProps> = ({
   const [completed, setCompleted] = useState(false);
   const [notes, setNotes] = useState('');
   const [clearOverrides, setClearOverrides] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
     if (!isOpen) return;
     setError('');
+    setSaving(false);
     setClearOverrides(false);
     if (editingItem) {
       setName(editingItem.name);
       setCategory(editingItem.category);
+      setGroupName(editingItem.groupName || '');
       setPaymentMethod(editingItem.paymentMethod || 'card');
       setIsInstallment(Boolean(editingItem.isInstallment));
       setInstallments(String(Math.max(2, editingItem.installments || 3)));
@@ -54,6 +60,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
     } else {
       setName('');
       setCategory(defaultCategory);
+      setGroupName('');
       setPaymentMethod('card');
       setIsInstallment(false);
       setInstallments('3');
@@ -77,15 +84,16 @@ export const ItemModal: React.FC<ItemModalProps> = ({
 
   if (!isOpen) return null;
 
-  const costNum = Math.max(0, Math.round(Number(totalCost) || 0));
+  const costNum = Math.max(0, Math.round(Number(String(totalCost).replace(/,/g, '')) || 0));
   const instNum =
     paymentMethod === 'card' && isInstallment
       ? Math.max(2, Math.min(36, Math.round(Number(installments) || 2)))
       : 1;
   const monthlyPayment = Math.round(costNum / instNum);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setError('항목 이름을 입력해 주세요.');
@@ -103,24 +111,34 @@ export const ItemModal: React.FC<ItemModalProps> = ({
         ? editingItem.monthlyOverrides
         : undefined;
 
-    onSave(
-      {
-        name: trimmed,
-        category,
-        paymentMethod,
-        isInstallment: paymentMethod === 'card' ? isInstallment : false,
-        installments: instNum,
-        cashReceipt: paymentMethod === 'cash' ? cashReceipt : false,
-        totalCost: costNum,
-        startMonth,
-        monthlyOverrides: keepOverrides,
-        dueDate,
-        completed,
-        notes: notes.trim(),
-      },
-      editingItem?.id
-    );
-    onClose();
+    setError('');
+    setSaving(true);
+    try {
+      await onSave(
+        {
+          name: trimmed,
+          category,
+          groupName: groupName.trim().slice(0, 40),
+          sortOrder: editingItem?.sortOrder,
+          paymentMethod,
+          isInstallment: paymentMethod === 'card' ? isInstallment : false,
+          installments: instNum,
+          cashReceipt: paymentMethod === 'cash' ? cashReceipt : false,
+          totalCost: costNum,
+          startMonth,
+          monthlyOverrides: keepOverrides,
+          dueDate,
+          completed,
+          notes: notes.trim(),
+        },
+        editingItem?.id
+      );
+      onClose();
+    } catch {
+      setError('항목 저장 중 오류가 발생했습니다. 로그인 상태와 입력 값을 확인한 뒤 다시 시도해 주세요.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -149,7 +167,7 @@ export const ItemModal: React.FC<ItemModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+        <form noValidate onSubmit={handleSubmit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
           {error && (
             <div className="px-3.5 py-2.5 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg">
               {error}
@@ -191,6 +209,51 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             </div>
           </div>
 
+          {/* Group Name (Custom User Grouping) */}
+          <div>
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="modal-group" className="text-xs font-medium text-slate-700">
+                그룹 이름 (시트 가장 왼편 표시 · 선택)
+              </label>
+              {groupName.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setGroupName('')}
+                  className="text-[11px] text-slate-400 hover:text-slate-700"
+                >
+                  그룹 해제
+                </button>
+              )}
+            </div>
+            <input
+              id="modal-group"
+              type="text"
+              maxLength={40}
+              value={groupName}
+              onChange={(e) => setGroupName(e.target.value)}
+              placeholder="예: 웨딩홀, 스드메, 예식 (비워두면 개별 항목)"
+              className="w-full px-3.5 py-2 text-sm bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
+            />
+            {existingGroups.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {existingGroups.map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => setGroupName(g)}
+                    className={`px-2 py-0.5 text-[11px] rounded border transition-colors ${
+                      groupName.trim() === g
+                        ? 'bg-[#1B4D3E] text-white border-[#1B4D3E]'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {/* Total Cost */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
@@ -203,11 +266,11 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             </div>
             <input
               id="modal-cost"
-              type="number"
-              min={0}
-              step={10000}
+              type="text"
+              inputMode="numeric"
               value={totalCost}
-              onChange={(e) => setTotalCost(e.target.value)}
+              onChange={(e) => setTotalCost(e.target.value.replace(/[^0-9]/g, ''))}
+              placeholder="0"
               className="w-full px-3.5 py-2 text-sm font-mono tabular-nums bg-amber-50/40 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#1B4D3E]/20 focus:border-[#1B4D3E]"
             />
           </div>
@@ -437,9 +500,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#153D31] rounded-lg"
+              disabled={saving}
+              className="px-5 py-2 text-xs font-medium text-white bg-[#1B4D3E] hover:bg-[#153D31] disabled:opacity-50 rounded-lg"
             >
-              {editingItem ? '변경사항 저장' : '항목 추가'}
+              {saving ? '저장 중...' : editingItem ? '변경사항 저장' : '항목 추가'}
             </button>
           </div>
         </form>

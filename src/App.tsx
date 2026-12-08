@@ -6,11 +6,14 @@ import {
   createPersonalPlanner,
   deletePlannerItemFromCloud,
   replacePlannerItemsBatch,
+  sortExpenseItems,
   subscribePlannerItems,
   subscribeUserPlanners,
   updatePlannerCoManagers,
+  updatePlannerItemsBatch,
   updatePlannerSettings,
   upsertPlannerItem,
+  zeroPlannerItemAmountsBatch,
 } from './services/plannerService';
 import {
   ActiveTab,
@@ -21,7 +24,6 @@ import {
 } from './types/wedding';
 import {
   DEFAULT_SETTINGS,
-  EMPTY_ZERO_ITEMS,
   INITIAL_ITEMS,
   WEDDING_CATEGORIES,
 } from './data/initialData';
@@ -60,16 +62,23 @@ function loadLocalItems(): WeddingExpenseItem[] {
     if (!raw) return INITIAL_ITEMS;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return INITIAL_ITEMS;
-    return parsed.map((item) => ({
-      ...item,
-      paymentMethod: item.paymentMethod === 'cash' ? 'cash' : 'card',
-      isInstallment:
-        typeof item.isInstallment === 'boolean'
-          ? item.isInstallment
-          : (item.installments || 1) > 1,
-      installments: Math.max(1, Number(item.installments) || 1),
-      cashReceipt: Boolean(item.cashReceipt),
-    }));
+    return sortExpenseItems(
+      parsed.map((item) => ({
+        ...item,
+        paymentMethod: item.paymentMethod === 'cash' ? 'cash' : 'card',
+        isInstallment:
+          typeof item.isInstallment === 'boolean'
+            ? item.isInstallment
+            : (item.installments || 1) > 1,
+        installments: Math.max(1, Number(item.installments) || 1),
+        cashReceipt: Boolean(item.cashReceipt),
+        groupName: typeof item.groupName === 'string' ? item.groupName.trim() : '',
+        sortOrder:
+          typeof item.sortOrder === 'number' && Number.isFinite(item.sortOrder)
+            ? item.sortOrder
+            : undefined,
+      }))
+    );
   } catch {
     return INITIAL_ITEMS;
   }
@@ -114,6 +123,7 @@ export default function App() {
   });
   const [cloudItems, setCloudItems] = useState<WeddingExpenseItem[]>([]);
   const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudError, setCloudError] = useState('');
   const bootstrapLockRef = useRef<string | null>(null);
 
   // UI Navigation & Modals
@@ -122,6 +132,27 @@ export default function App() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<WeddingExpenseItem | null>(null);
   const [isCoManagerOpen, setIsCoManagerOpen] = useState(false);
+  const [highlightedItemId, setHighlightedItemId] = useState<string | null>(null);
+  const [checklistFilterResetKey, setChecklistFilterResetKey] = useState(0);
+  const [actionNotice, setActionNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const noticeTimerRef = useRef<number | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+
+  const showNotice = (type: 'ok' | 'err', text: string) => {
+    setActionNotice({ type, text });
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => {
+      setActionNotice(null);
+    }, 3500);
+  };
+
+  const triggerHighlight = (id: string) => {
+    setHighlightedItemId(id);
+    if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    highlightTimerRef.current = window.setTimeout(() => {
+      setHighlightedItemId(null);
+    }, 4500);
+  };
 
   // Persist local fallback when signed out
   useEffect(() => {
@@ -160,6 +191,7 @@ export default function App() {
         setPlanners([]);
         setCloudItems([]);
         setCloudLoading(false);
+        setCloudError('');
         bootstrapLockRef.current = null;
       }
     });
@@ -170,6 +202,7 @@ export default function App() {
   useEffect(() => {
     if (!authReady || !user?.email) return;
     setCloudLoading(true);
+    setCloudError('');
     const unsub = subscribeUserPlanners(
       user.email,
       async (list) => {
@@ -179,14 +212,17 @@ export default function App() {
             try {
               const createdId = await createPersonalPlanner(user, localSettings, localItems);
               setActivePlannerId(createdId);
+              setCloudError('');
             } catch (err) {
               console.error(err);
+              setCloudError('클라우드 시트를 초기화하지 못했습니다. 다시 시도해 주세요.');
               setCloudLoading(false);
             }
           }
           return;
         }
 
+        setCloudError('');
         setPlanners(list);
         setActivePlannerId((prev) => {
           if (prev && list.some((p) => p.id === prev)) return prev;
@@ -196,6 +232,7 @@ export default function App() {
         setCloudLoading(false);
       },
       () => {
+        setCloudError('클라우드 시트를 불러오는 중 문제가 발생했습니다.');
         setCloudLoading(false);
       }
     );
@@ -210,9 +247,15 @@ export default function App() {
   // Subscribe to items of the active planner
   useEffect(() => {
     if (!authReady || !user || !activePlanner) return;
-    const unsub = subscribePlannerItems(activePlanner.id, (nextItems) => {
-      setCloudItems(nextItems);
-    });
+    const unsub = subscribePlannerItems(
+      activePlanner.id,
+      (nextItems) => {
+        setCloudItems(nextItems);
+      },
+      () => {
+        showNotice('err', '클라우드 항목 동기화 중 권한 또는 네트워크 오류가 발생했습니다.');
+      }
+    );
     return unsub;
   }, [authReady, user, activePlanner?.id]);
 
@@ -224,6 +267,19 @@ export default function App() {
     () => computeMonthlyCashflow(items, settings),
     [items, settings]
   );
+
+  const existingGroups = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    items.forEach((item) => {
+      const g = (item.groupName || '').trim();
+      if (g && !seen.has(g)) {
+        seen.add(g);
+        list.push(g);
+      }
+    });
+    return list;
+  }, [items]);
 
   const summary = useMemo(() => {
     const totalWeddingCost = items.reduce((s, i) => s + i.totalCost, 0);
@@ -302,32 +358,182 @@ export default function App() {
   };
 
   // Unified Data Mutations (Cloud when signed in, LocalStorage when signed out)
-  const handleUpdateItem = (id: string, patch: Partial<WeddingExpenseItem>) => {
+  const handleUpdateItem = async (id: string, patch: Partial<WeddingExpenseItem>) => {
     if (user && activePlanner) {
       const target = cloudItems.find((i) => i.id === id);
       if (!target) return;
       const merged = { ...target, ...patch };
-      void upsertPlannerItem(activePlanner.id, merged, user.uid);
+      setCloudItems((prev) =>
+        sortExpenseItems(prev.map((item) => (item.id === id ? merged : item)))
+      );
+      try {
+        await upsertPlannerItem(activePlanner.id, merged, user.uid);
+      } catch (err) {
+        console.error(err);
+        showNotice('err', '항목 변경사항을 클라우드에 저장하지 못했습니다.');
+      }
     } else {
       setLocalItems((prev) => prev.map((item) => (item.id === id ? { ...item, ...patch } : item)));
     }
   };
 
-  const handleSaveModalItem = (data: Omit<WeddingExpenseItem, 'id'>, existingId?: string) => {
-    const id = existingId || `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const nextItem: WeddingExpenseItem = { ...data, id };
+  const handleCommitItemsArrangement = async (
+    nextItems: WeddingExpenseItem[],
+    noticeText?: string
+  ) => {
+    const normalized = nextItems.map((item, idx) => ({
+      ...item,
+      groupName: (item.groupName || '').trim(),
+      sortOrder: idx,
+    }));
+
     if (user && activePlanner) {
-      void upsertPlannerItem(activePlanner.id, nextItem, user.uid);
-    } else if (existingId) {
-      setLocalItems((prev) => prev.map((item) => (item.id === existingId ? nextItem : item)));
+      const prevSnapshot = cloudItems;
+      const prevById = new Map(prevSnapshot.map((item) => [item.id, item]));
+      const changedItems = normalized.filter((item) => {
+        const prev = prevById.get(item.id);
+        if (!prev) return true;
+        return (
+          prev.sortOrder !== item.sortOrder ||
+          (prev.groupName || '').trim() !== (item.groupName || '').trim()
+        );
+      });
+
+      setCloudItems(normalized);
+      if (changedItems.length > 0) {
+        try {
+          await updatePlannerItemsBatch(activePlanner.id, changedItems, user.uid);
+        } catch (err) {
+          console.error(err);
+          setCloudItems(prevSnapshot);
+          showNotice('err', '목록 순서 및 그룹 변경사항을 저장하지 못했습니다.');
+          return;
+        }
+      }
     } else {
-      setLocalItems((prev) => [...prev, nextItem]);
+      setLocalItems(normalized);
+    }
+
+    if (noticeText) {
+      showNotice('ok', noticeText);
     }
   };
 
-  const handleDeleteItem = (id: string) => {
+  const handleSaveModalItem = async (
+    data: Omit<WeddingExpenseItem, 'id'>,
+    existingId?: string
+  ) => {
+    const id = existingId || `w-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const cleanGroup = (data.groupName || '').trim();
+    const baseItems = user && activePlanner ? cloudItems : localItems;
+    const prevById = new Map(baseItems.map((item) => [item.id, item]));
+
+    let arranged: WeddingExpenseItem[];
+    if (existingId) {
+      const prevItem = prevById.get(existingId);
+      const prevGroup = (prevItem?.groupName || '').trim();
+      const updatedItem: WeddingExpenseItem = {
+        ...data,
+        id,
+        groupName: cleanGroup,
+        sortOrder: prevItem?.sortOrder,
+      };
+
+      if (cleanGroup && cleanGroup !== prevGroup) {
+        const remaining = baseItems.filter((item) => item.id !== existingId);
+        let insertIdx = -1;
+        for (let i = remaining.length - 1; i >= 0; i -= 1) {
+          if ((remaining[i].groupName || '').trim() === cleanGroup) {
+            insertIdx = i + 1;
+            break;
+          }
+        }
+        if (insertIdx === -1) {
+          arranged = baseItems.map((item) => (item.id === existingId ? updatedItem : item));
+        } else {
+          arranged = [
+            ...remaining.slice(0, insertIdx),
+            updatedItem,
+            ...remaining.slice(insertIdx),
+          ];
+        }
+      } else {
+        arranged = baseItems.map((item) => (item.id === existingId ? updatedItem : item));
+      }
+    } else {
+      const newItem: WeddingExpenseItem = {
+        ...data,
+        id,
+        groupName: cleanGroup,
+      };
+      if (cleanGroup) {
+        let insertIdx = -1;
+        for (let i = baseItems.length - 1; i >= 0; i -= 1) {
+          if ((baseItems[i].groupName || '').trim() === cleanGroup) {
+            insertIdx = i + 1;
+            break;
+          }
+        }
+        arranged =
+          insertIdx === -1
+            ? [...baseItems, newItem]
+            : [...baseItems.slice(0, insertIdx), newItem, ...baseItems.slice(insertIdx)];
+      } else {
+        arranged = [...baseItems, newItem];
+      }
+    }
+
+    const normalized = arranged.map((item, idx) => ({
+      ...item,
+      groupName: (item.groupName || '').trim(),
+      sortOrder: idx,
+    }));
+    const savedItem = normalized.find((i) => i.id === id) || { ...data, id, groupName: cleanGroup };
+
     if (user && activePlanner) {
-      void deletePlannerItemFromCloud(activePlanner.id, id);
+      const changedItems = normalized.filter((item) => {
+        if (item.id === id) return true;
+        const prev = prevById.get(item.id);
+        return (
+          !prev ||
+          prev.sortOrder !== item.sortOrder ||
+          (prev.groupName || '').trim() !== (item.groupName || '').trim()
+        );
+      });
+
+      if (changedItems.length <= 1) {
+        await upsertPlannerItem(activePlanner.id, savedItem, user.uid);
+      } else {
+        await updatePlannerItemsBatch(activePlanner.id, changedItems, user.uid);
+      }
+      setCloudItems(normalized);
+    } else {
+      setLocalItems(normalized);
+    }
+
+    if (!existingId) {
+      if (selectedCategory !== 'ALL' && selectedCategory !== savedItem.category) {
+        setSelectedCategory('ALL');
+      }
+      setChecklistFilterResetKey((k) => k + 1);
+      triggerHighlight(id);
+      showNotice('ok', `'${savedItem.name}' 항목이 목록에 추가되었습니다.`);
+    } else {
+      showNotice('ok', `'${savedItem.name}' 항목이 수정되었습니다.`);
+    }
+  };
+
+  const handleDeleteItem = async (id: string) => {
+    if (user && activePlanner) {
+      const prevSnapshot = cloudItems;
+      setCloudItems((prev) => prev.filter((item) => item.id !== id));
+      try {
+        await deletePlannerItemFromCloud(activePlanner.id, id);
+      } catch (err) {
+        console.error(err);
+        setCloudItems(prevSnapshot);
+        showNotice('err', '항목 삭제 중 오류가 발생했습니다.');
+      }
     } else {
       setLocalItems((prev) => prev.filter((item) => item.id !== id));
     }
@@ -336,63 +542,116 @@ export default function App() {
   const handleToggleComplete = (id: string) => {
     const target = items.find((i) => i.id === id);
     if (!target) return;
-    handleUpdateItem(id, { completed: !target.completed });
+    void handleUpdateItem(id, { completed: !target.completed });
   };
 
-  const handleUpdateSettings = (patch: Partial<CashflowSettings>) => {
+  const handleUpdateSettings = async (patch: Partial<CashflowSettings>) => {
     const nextSettings: CashflowSettings = { ...settings, ...patch };
     if (user && activePlanner) {
-      void updatePlannerSettings(activePlanner.id, nextSettings);
+      setPlanners((prev) =>
+        prev.map((p) => (p.id === activePlanner.id ? { ...p, ...nextSettings } : p))
+      );
+      try {
+        await updatePlannerSettings(activePlanner.id, nextSettings);
+      } catch (err) {
+        console.error(err);
+        showNotice('err', '설정 저장 중 오류가 발생했습니다.');
+      }
     } else {
       setLocalSettings(nextSettings);
     }
   };
 
-  const handleSaveFullSettings = (next: CashflowSettings) => {
+  const handleSaveFullSettings = async (next: CashflowSettings) => {
     if (user && activePlanner) {
-      void updatePlannerSettings(activePlanner.id, next);
+      setPlanners((prev) =>
+        prev.map((p) => (p.id === activePlanner.id ? { ...p, ...next } : p))
+      );
+      try {
+        await updatePlannerSettings(activePlanner.id, next);
+      } catch (err) {
+        console.error(err);
+        showNotice('err', '설정 저장 중 오류가 발생했습니다.');
+        throw err;
+      }
     } else {
       setLocalSettings(next);
     }
   };
 
-  const handleSetZeroSheet = () => {
-    const zeroSettings: CashflowSettings = {
-      ...settings,
-      initialSavings: 0,
-      monthlyLivingExpense: 0,
-      husbandSalary: 0,
-      husbandOtherIncome: 0,
-      wifeSalary: 0,
-      wifeOtherIncome: 0,
-      weddingGiftAmount: 0,
-    };
+  const handleSetZeroSheet = async () => {
+    // Preserve item list, monthly living expense, income, expected wedding gifts, and initial savings;
+    // only reset wedding expense item amounts to 0.
+    const zeroedItems: WeddingExpenseItem[] = items.map((item) => ({
+      ...item,
+      totalCost: 0,
+      monthlyOverrides: undefined,
+    }));
+
     if (user && activePlanner) {
-      void updatePlannerSettings(activePlanner.id, zeroSettings);
-      void replacePlannerItemsBatch(activePlanner.id, EMPTY_ZERO_ITEMS, user.uid);
+      try {
+        await zeroPlannerItemAmountsBatch(activePlanner.id, zeroedItems, user.uid);
+        setCloudItems(sortExpenseItems(zeroedItems));
+        showNotice('ok', '결혼 지출 항목의 금액만 0원으로 초기화되었습니다.');
+      } catch (err) {
+        console.error(err);
+        showNotice('err', '0원 초기화 중 오류가 발생했습니다. 다시 시도해 주세요.');
+        throw err;
+      }
     } else {
-      setLocalItems(EMPTY_ZERO_ITEMS);
-      setLocalSettings(zeroSettings);
+      setLocalItems(zeroedItems);
+      showNotice('ok', '결혼 지출 항목의 금액만 0원으로 초기화되었습니다.');
     }
   };
 
-  const handleRestoreSample = () => {
+  const handleRestoreSample = async () => {
     if (user && activePlanner) {
-      void updatePlannerSettings(activePlanner.id, DEFAULT_SETTINGS);
-      void replacePlannerItemsBatch(activePlanner.id, INITIAL_ITEMS, user.uid);
+      try {
+        await Promise.all([
+          updatePlannerSettings(activePlanner.id, DEFAULT_SETTINGS),
+          replacePlannerItemsBatch(activePlanner.id, INITIAL_ITEMS, user.uid),
+        ]);
+        setPlanners((prev) =>
+          prev.map((p) => (p.id === activePlanner.id ? { ...p, ...DEFAULT_SETTINGS } : p))
+        );
+        setCloudItems(sortExpenseItems(INITIAL_ITEMS));
+        showNotice('ok', '예시 결혼 준비 데이터로 채워졌습니다.');
+      } catch (err) {
+        console.error(err);
+        showNotice('err', '예시 데이터 복원 중 오류가 발생했습니다.');
+        throw err;
+      }
     } else {
       setLocalItems(INITIAL_ITEMS);
       setLocalSettings(DEFAULT_SETTINGS);
+      showNotice('ok', '예시 결혼 준비 데이터로 채워졌습니다.');
     }
   };
 
-  const handleImportData = (importedSettings: CashflowSettings, importedItems: WeddingExpenseItem[]) => {
+  const handleImportData = async (
+    importedSettings: CashflowSettings,
+    importedItems: WeddingExpenseItem[]
+  ) => {
     if (user && activePlanner) {
-      void updatePlannerSettings(activePlanner.id, importedSettings);
-      void replacePlannerItemsBatch(activePlanner.id, importedItems, user.uid);
+      try {
+        await Promise.all([
+          updatePlannerSettings(activePlanner.id, importedSettings),
+          replacePlannerItemsBatch(activePlanner.id, importedItems, user.uid),
+        ]);
+        setPlanners((prev) =>
+          prev.map((p) => (p.id === activePlanner.id ? { ...p, ...importedSettings } : p))
+        );
+        setCloudItems(sortExpenseItems(importedItems));
+        showNotice('ok', `${importedItems.length}개 항목을 불러왔습니다.`);
+      } catch (err) {
+        console.error(err);
+        showNotice('err', '백업 데이터 불러오기 중 오류가 발생했습니다.');
+        throw err;
+      }
     } else {
       setLocalSettings(importedSettings);
       setLocalItems(importedItems);
+      showNotice('ok', `${importedItems.length}개 항목을 불러왔습니다.`);
     }
   };
 
@@ -680,6 +939,43 @@ export default function App() {
             </div>
           )}
 
+          {cloudError && user && (
+            <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl px-4 py-3 flex items-center justify-between gap-3">
+              <span>{cloudError}</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!user) return;
+                  setCloudLoading(true);
+                  setCloudError('');
+                  try {
+                    const createdId = await createPersonalPlanner(user, localSettings, localItems);
+                    setActivePlannerId(createdId);
+                  } catch {
+                    setCloudError('클라우드 시트를 초기화하지 못했습니다. 잠시 후 다시 시도해 주세요.');
+                    setCloudLoading(false);
+                  }
+                }}
+                className="px-3 py-1.5 bg-amber-900 text-white rounded-lg font-medium shrink-0"
+              >
+                다시 시도
+              </button>
+            </div>
+          )}
+
+          {actionNotice && (
+            <div
+              role="status"
+              className={`text-xs font-medium rounded-xl px-4 py-3 border ${
+                actionNotice.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-red-50 border-red-200 text-red-700'
+              }`}
+            >
+              {actionNotice.text}
+            </div>
+          )}
+
           {user && cloudLoading ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
               클라우드 웨딩 시트를 불러오는 중입니다...
@@ -763,6 +1059,7 @@ export default function App() {
                     items={items}
                     settings={settings}
                     cashflowPoints={cashflowPoints}
+                    highlightedItemId={highlightedItemId}
                     onUpdateItem={handleUpdateItem}
                     onEditItemModal={(item) => {
                       setEditingItem(item);
@@ -776,6 +1073,7 @@ export default function App() {
                     onUpdateSettings={handleUpdateSettings}
                     onSetZeroSheet={handleSetZeroSheet}
                     onRestoreSample={handleRestoreSample}
+                    onCommitItemsArrangement={handleCommitItemsArrangement}
                   />
                 </>
               )}
@@ -817,6 +1115,8 @@ export default function App() {
                 <ChecklistTable
                   items={items}
                   selectedCategory={selectedCategory}
+                  highlightedItemId={highlightedItemId}
+                  filterResetKey={checklistFilterResetKey}
                   onSelectCategory={setSelectedCategory}
                   onToggleComplete={handleToggleComplete}
                   onEditItem={(item) => {
@@ -854,6 +1154,7 @@ export default function App() {
         editingItem={editingItem}
         defaultCategory={selectedCategory === 'ALL' ? '웨딩홀' : selectedCategory}
         defaultStartMonth={settings.timelineStart}
+        existingGroups={existingGroups}
         onClose={() => setIsModalOpen(false)}
         onSave={handleSaveModalItem}
       />

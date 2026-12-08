@@ -14,10 +14,10 @@ interface BudgetSettingsViewProps {
   isSignedIn: boolean;
   coManagerCount: number;
   onOpenCoManager: () => void;
-  onSaveSettings: (next: CashflowSettings) => void;
-  onImportData: (settings: CashflowSettings, items: WeddingExpenseItem[]) => void;
-  onResetSample: () => void;
-  onSetZeroSheet: () => void;
+  onSaveSettings: (next: CashflowSettings) => Promise<void> | void;
+  onImportData: (settings: CashflowSettings, items: WeddingExpenseItem[]) => Promise<void> | void;
+  onResetSample: () => Promise<void> | void;
+  onSetZeroSheet: () => Promise<void> | void;
 }
 
 export const BudgetSettingsView: React.FC<BudgetSettingsViewProps> = ({
@@ -45,6 +45,7 @@ export const BudgetSettingsView: React.FC<BudgetSettingsViewProps> = ({
   const [savedNotice, setSavedNotice] = useState(false);
   const [dataNotice, setDataNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmAction, setConfirmAction] = useState<'reset' | 'zero' | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -122,6 +123,7 @@ export const BudgetSettingsView: React.FC<BudgetSettingsViewProps> = ({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
       <form
+        noValidate
         onSubmit={handleSave}
         className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6 space-y-6"
       >
@@ -233,7 +235,7 @@ export const BudgetSettingsView: React.FC<BudgetSettingsViewProps> = ({
                       id={`sb-${cat}`}
                       type="number"
                       min={0}
-                      step={100000}
+                      step={1}
                       value={categoryBudgets[cat]}
                       onChange={(e) =>
                         setCategoryBudgets((prev) => ({ ...prev, [cat]: e.target.value }))
@@ -329,17 +331,26 @@ export const BudgetSettingsView: React.FC<BudgetSettingsViewProps> = ({
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    onResetSample();
-                    setConfirmAction(null);
-                    setDataNotice({ type: 'ok', text: '예시 데이터로 복원되었습니다.' });
+                  disabled={actionBusy}
+                  onClick={async () => {
+                    setActionBusy(true);
+                    try {
+                      await onResetSample();
+                      setConfirmAction(null);
+                      setDataNotice({ type: 'ok', text: '예시 데이터로 복원되었습니다.' });
+                    } catch {
+                      setDataNotice({ type: 'err', text: '예시 데이터 복원 중 오류가 발생했습니다.' });
+                    } finally {
+                      setActionBusy(false);
+                    }
                   }}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-[#1B4D3E] rounded-md"
+                  className="px-3 py-1.5 text-xs font-medium text-white bg-[#1B4D3E] disabled:opacity-50 rounded-md"
                 >
-                  확인
+                  {actionBusy ? '처리 중...' : '확인'}
                 </button>
                 <button
                   type="button"
+                  disabled={actionBusy}
                   onClick={() => setConfirmAction(null)}
                   className="px-3 py-1.5 text-xs text-slate-600"
                 >
@@ -361,22 +372,34 @@ export const BudgetSettingsView: React.FC<BudgetSettingsViewProps> = ({
           {confirmAction === 'zero' ? (
             <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-lg space-y-2.5">
               <p className="text-xs text-rose-800">
-                18개 기본 항목을 유지하면서 모든 금액을 0원으로 비울까요?
+                항목 목록과 고정 생활비·수입·축의금은 그대로 두고 결혼 지출 항목 금액만 0원으로 초기화할까요?
               </p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    onSetZeroSheet();
-                    setConfirmAction(null);
-                    setDataNotice({ type: 'ok', text: '모든 항목 금액이 0원으로 초기화되었습니다.' });
+                  disabled={actionBusy}
+                  onClick={async () => {
+                    setActionBusy(true);
+                    try {
+                      await onSetZeroSheet();
+                      setConfirmAction(null);
+                      setDataNotice({
+                        type: 'ok',
+                        text: '결혼 지출 항목의 금액만 0원으로 초기화되었습니다.',
+                      });
+                    } catch {
+                      setDataNotice({ type: 'err', text: '0원 초기화 중 오류가 발생했습니다.' });
+                    } finally {
+                      setActionBusy(false);
+                    }
                   }}
-                  className="px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md"
+                  className="px-3 py-1.5 text-xs font-medium text-white bg-red-600 disabled:opacity-50 rounded-md"
                 >
-                  0원 초기화 확인
+                  {actionBusy ? '처리 중...' : '0원 초기화 확인'}
                 </button>
                 <button
                   type="button"
+                  disabled={actionBusy}
                   onClick={() => setConfirmAction(null)}
                   className="px-3 py-1.5 text-xs text-slate-600"
                 >
@@ -390,7 +413,7 @@ export const BudgetSettingsView: React.FC<BudgetSettingsViewProps> = ({
               onClick={() => setConfirmAction('zero')}
               className="w-full flex items-center justify-between px-4 py-2.5 text-left text-xs font-medium text-red-700 hover:bg-red-50 border border-red-200/80 rounded-lg"
             >
-              <span>금액 모두 0원으로 비우기 (빈 시트 시작)</span>
+              <span>결혼 지출 항목만 0원으로 초기화 (목록·생활비·수입 유지)</span>
               <Trash2 className="w-3.5 h-3.5 text-red-500" />
             </button>
           )}

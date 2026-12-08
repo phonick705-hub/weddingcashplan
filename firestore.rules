@@ -170,6 +170,8 @@ service cloud.firestore {
         'dueDate',
         'completed',
         'notes',
+        'groupName',
+        'sortOrder',
         'updatedBy',
         'updatedAt'
       ]) &&
@@ -192,6 +194,8 @@ service cloud.firestore {
       data.dueDate is string && data.dueDate.size() <= 10 && data.dueDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$') &&
       data.completed is bool &&
       data.notes is string && data.notes.size() <= 500 &&
+      (!('groupName' in data) || (data.groupName is string && data.groupName.size() <= 40)) &&
+      (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100000)) &&
       data.updatedBy is string && data.updatedBy == request.auth.uid &&
       data.updatedAt is timestamp;
     }
@@ -297,6 +301,8 @@ service cloud.firestore {
             'dueDate',
             'completed',
             'notes',
+            'groupName',
+            'sortOrder',
             'updatedBy',
             'updatedAt'
           ]);
