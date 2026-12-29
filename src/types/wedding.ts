@@ -67,6 +67,9 @@ export interface MonthlyCashflowPoint {
 export interface CategoryStat {
   category: WeddingCategory;
   allocated: number;
+  grossTotal: number;
+  deductionTotal: number; // negative or 0
+  pointDeductionTotal: number; // negative or 0
   plannedTotal: number;
   completedTotal: number;
   variance: number; // plannedTotal - allocated

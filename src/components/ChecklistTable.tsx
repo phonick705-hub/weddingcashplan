@@ -4,6 +4,7 @@ import { CATEGORY_COLORS, PAYER_OPTIONS, WEDDING_CATEGORIES } from '../data/init
 import {
   formatCompactKRW,
   formatWon,
+  getEffectiveCategory,
   getEffectiveInstallments,
   getMonthlyPaymentPreview,
 } from '../utils/calculations';
@@ -11,6 +12,7 @@ import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 
 interface ChecklistTableProps {
   items: WeddingExpenseItem[];
+  groupCategoryMap?: Record<string, WeddingCategory>;
   selectedCategory: WeddingCategory | 'ALL';
   highlightedItemId?: string | null;
   filterResetKey?: number;
@@ -29,6 +31,7 @@ type SortMode = 'custom' | 'dueDate';
 
 export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   items,
+  groupCategoryMap = {},
   selectedCategory,
   highlightedItemId,
   filterResetKey = 0,
@@ -66,7 +69,12 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const filtered = items.filter((item) => {
-      if (selectedCategory !== 'ALL' && item.category !== selectedCategory) return false;
+      if (
+        selectedCategory !== 'ALL' &&
+        getEffectiveCategory(item, groupCategoryMap) !== selectedCategory
+      ) {
+        return false;
+      }
       if (statusFilter === 'pending' && item.completed) return false;
       if (statusFilter === 'completed' && !item.completed) return false;
       if (methodFilter !== 'all' && item.paymentMethod !== methodFilter) return false;
@@ -86,7 +94,7 @@ export const ChecklistTable: React.FC<ChecklistTableProps> = ({
     }
 
     return filtered;
-  }, [items, selectedCategory, statusFilter, methodFilter, payerFilter, searchQuery, sortMode]);
+  }, [items, groupCategoryMap, selectedCategory, statusFilter, methodFilter, payerFilter, searchQuery, sortMode]);
 
   const groupRuns = useMemo(() => {
     const runs: Array<{ groupName: string; isStart: boolean; span: number }> = new Array(

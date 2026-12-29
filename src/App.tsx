@@ -28,10 +28,12 @@ import {
   WEDDING_CATEGORIES,
 } from './data/initialData';
 import {
+  buildGroupCategoryMap,
   computeMonthlyCashflow,
   formatCompactKRW,
   formatWon,
   getDDayInfo,
+  getEffectiveCategory,
 } from './utils/calculations';
 import { SpreadsheetLedger } from './components/SpreadsheetLedger';
 import { MonthlyLineChart } from './components/MonthlyLineChart';
@@ -295,16 +297,7 @@ export default function App() {
     return list;
   }, [items]);
 
-  const groupCategoryMap = useMemo(() => {
-    const map: Record<string, WeddingCategory> = {};
-    items.forEach((item) => {
-      const g = (item.groupName || '').trim();
-      if (g && !map[g]) {
-        map[g] = item.category;
-      }
-    });
-    return map;
-  }, [items]);
+  const groupCategoryMap = useMemo(() => buildGroupCategoryMap(items), [items]);
 
   const summary = useMemo(() => {
     const totalWeddingCost = items
@@ -343,29 +336,40 @@ export default function App() {
   const categoryStats: CategoryStat[] = useMemo(() => {
     const total = summary.totalWeddingCost;
     return WEDDING_CATEGORIES.map((category) => {
-      const catItems = items.filter((i) => i.category === category);
+      const catItems = items.filter((i) => getEffectiveCategory(i, groupCategoryMap) === category);
       const allocated = settings.categoryBudgets[category] || 0;
-      const plannedTotal = catItems
-        .filter((i) => i.paymentMethod !== 'service')
+      const activeItems = catItems.filter((i) => i.paymentMethod !== 'service');
+      const grossTotal = activeItems
+        .filter((i) => i.totalCost > 0)
         .reduce((s, i) => s + i.totalCost, 0);
-      const completedTotal = catItems
-        .filter((i) => i.completed && i.paymentMethod !== 'service')
+      const deductionTotal = activeItems
+        .filter((i) => i.totalCost < 0)
+        .reduce((s, i) => s + i.totalCost, 0);
+      const pointDeductionTotal = activeItems
+        .filter((i) => i.paymentMethod === 'point' && i.totalCost < 0)
+        .reduce((s, i) => s + i.totalCost, 0);
+      const plannedTotal = grossTotal + deductionTotal;
+      const completedTotal = activeItems
+        .filter((i) => i.completed)
         .reduce((s, i) => s + i.totalCost, 0);
       const completedCount = catItems.filter((i) => i.completed).length;
 
       return {
         category,
         allocated,
+        grossTotal,
+        deductionTotal,
+        pointDeductionTotal,
         plannedTotal,
         completedTotal,
         variance: plannedTotal - allocated,
-        shareOfTotal: total > 0 ? (plannedTotal / total) * 100 : 0,
+        shareOfTotal: total > 0 ? Math.max(0, (plannedTotal / total) * 100) : 0,
         utilizationPct: allocated > 0 ? (plannedTotal / allocated) * 100 : plannedTotal > 0 ? 100 : 0,
         itemCount: catItems.length,
         completedCount,
       };
     });
-  }, [items, settings.categoryBudgets, summary.totalWeddingCost]);
+  }, [items, groupCategoryMap, settings.categoryBudgets, summary.totalWeddingCost]);
 
   const dDayInfo = useMemo(() => getDDayInfo(settings.weddingDate), [settings.weddingDate]);
 
@@ -424,7 +428,8 @@ export default function App() {
         if (!prev) return true;
         return (
           prev.sortOrder !== item.sortOrder ||
-          (prev.groupName || '').trim() !== (item.groupName || '').trim()
+          (prev.groupName || '').trim() !== (item.groupName || '').trim() ||
+          prev.category !== item.category
         );
       });
 
@@ -1091,6 +1096,7 @@ export default function App() {
                     items={items}
                     settings={settings}
                     cashflowPoints={cashflowPoints}
+                    groupCategoryMap={groupCategoryMap}
                     highlightedItemId={highlightedItemId}
                     onUpdateItem={handleUpdateItem}
                     onEditItemModal={(item) => {
@@ -1151,6 +1157,7 @@ export default function App() {
               {activeTab === 'checklist' && (
                 <ChecklistTable
                   items={items}
+                  groupCategoryMap={groupCategoryMap}
                   selectedCategory={selectedCategory}
                   highlightedItemId={highlightedItemId}
                   filterResetKey={checklistFilterResetKey}

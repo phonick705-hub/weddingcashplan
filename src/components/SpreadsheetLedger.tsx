@@ -4,6 +4,7 @@ import {
   MonthlyCashflowPoint,
   PayerType,
   PaymentMethod,
+  WeddingCategory,
   WeddingExpenseItem,
 } from '../types/wedding';
 import { PAYER_LABELS, PAYER_OPTIONS } from '../data/initialData';
@@ -13,6 +14,7 @@ import {
   getEffectiveInstallments,
   getItemAmountForMonth,
   getMonthlyPaymentPreview,
+  resolveCategoryForGroup,
 } from '../utils/calculations';
 import {
   ArrowDown,
@@ -32,6 +34,7 @@ interface SpreadsheetLedgerProps {
   items: WeddingExpenseItem[];
   settings: CashflowSettings;
   cashflowPoints: MonthlyCashflowPoint[];
+  groupCategoryMap?: Record<string, WeddingCategory>;
   highlightedItemId?: string | null;
   onUpdateItem: (id: string, patch: Partial<WeddingExpenseItem>) => void;
   onEditItemModal: (item: WeddingExpenseItem) => void;
@@ -124,6 +127,7 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
   items,
   settings,
   cashflowPoints,
+  groupCategoryMap = {},
   highlightedItemId,
   onUpdateItem,
   onEditItemModal,
@@ -308,7 +312,15 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
       visibleItems.slice(startIndex, startIndex + span).map((item) => item.id)
     );
     const next = items.map((item) =>
-      targetIds.has(item.id) ? { ...item, groupName: clean } : item
+      targetIds.has(item.id)
+        ? {
+            ...item,
+            groupName: clean,
+            category: clean
+              ? resolveCategoryForGroup(clean, groupCategoryMap, item.category)
+              : item.category,
+          }
+        : item
     );
     setEditingGroupRunStart(null);
     void onCommitItemsArrangement(
@@ -324,7 +336,13 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
 
     const updatedSelected = items
       .filter((i) => targetSet.has(i.id))
-      .map((i) => ({ ...i, groupName: clean }));
+      .map((i) => ({
+        ...i,
+        groupName: clean,
+        category: clean
+          ? resolveCategoryForGroup(clean, groupCategoryMap, i.category)
+          : i.category,
+      }));
 
     if (!clean) {
       // Ungroup in place
@@ -1490,10 +1508,25 @@ export const SpreadsheetLedger: React.FC<SpreadsheetLedgerProps> = ({
                         </div>
                       )
                     ) : item.paymentMethod === 'point' ? (
-                      <div className="flex items-center justify-center py-0.5">
+                      <div className="flex items-center justify-center gap-1 py-0.5">
                         <span className="text-[11px] font-medium text-violet-700 whitespace-nowrap">
                           {item.totalCost < 0 ? '포인트 차감' : '포인트 사용'}
                         </span>
+                        {item.totalCost > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateItem(item.id, {
+                                totalCost: -Math.abs(item.totalCost),
+                                monthlyOverrides: undefined,
+                              })
+                            }
+                            title="총액에서 차감(-금액)되도록 부호를 전환합니다"
+                            className="text-[10px] font-medium text-emerald-700 hover:underline whitespace-nowrap"
+                          >
+                            (-전환)
+                          </button>
+                        )}
                       </div>
                     ) : item.paymentMethod === 'gift' ? (
                       <div className="flex items-center justify-center py-0.5">

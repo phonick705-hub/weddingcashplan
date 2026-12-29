@@ -1,7 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { PayerType, PaymentMethod, WeddingCategory, WeddingExpenseItem } from '../types/wedding';
 import { PAYER_OPTIONS, WEDDING_CATEGORIES } from '../data/initialData';
-import { formatCompactKRW, formatMonthKorean, formatWon } from '../utils/calculations';
+import {
+  formatCompactKRW,
+  formatMonthKorean,
+  formatWon,
+  resolveCategoryForGroup,
+} from '../utils/calculations';
 import { X } from 'lucide-react';
 
 interface ItemModalProps {
@@ -14,23 +19,6 @@ interface ItemModalProps {
   initialPreset?: { groupName?: string; isDiscount?: boolean } | null;
   onClose: () => void;
   onSave: (item: Omit<WeddingExpenseItem, 'id'>, existingId?: string) => Promise<void> | void;
-}
-
-function resolveCategoryForGroup(
-  groupVal: string,
-  groupCategoryMap: Record<string, WeddingCategory>,
-  fallback: WeddingCategory
-): WeddingCategory {
-  if (WEDDING_CATEGORIES.includes(groupVal as WeddingCategory)) {
-    return groupVal as WeddingCategory;
-  }
-  const clean = groupVal.trim();
-  if (clean && groupCategoryMap[clean]) {
-    return groupCategoryMap[clean];
-  }
-  if (clean === '스드메' || clean === '예식') return '스드메·본식';
-  if (clean === '혼수') return '혼수(가전·가구)';
-  return fallback;
 }
 
 export const ItemModal: React.FC<ItemModalProps> = ({
@@ -393,7 +381,10 @@ export const ItemModal: React.FC<ItemModalProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setPaymentMethod('point')}
+                onClick={() => {
+                  setPaymentMethod('point');
+                  if (!editingItem) setIsDiscount(true);
+                }}
                 className={`py-2 text-xs font-medium rounded-md transition-colors ${
                   paymentMethod === 'point'
                     ? 'bg-white text-violet-700 shadow-xs'
@@ -579,10 +570,21 @@ export const ItemModal: React.FC<ItemModalProps> = ({
                 />
               </div>
 
-              <div className="text-xs text-slate-600 pt-1 border-t border-violet-200/60 tabular-nums">
-                {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 포인트{' '}
-                <strong className="text-violet-700 font-mono">{formatWon(costNum)}</strong>{' '}
-                {isDiscount ? '차감 반영됩니다.' : '결제됩니다.'}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1 border-t border-violet-200/60 tabular-nums">
+                <span>
+                  {startMonth ? formatMonthKorean(startMonth) : '적용 월 미지정'}에 포인트{' '}
+                  <strong className="text-violet-700 font-mono">{formatWon(costNum)}</strong>{' '}
+                  {isDiscount ? '차감 반영됩니다.' : '결제됩니다.'}
+                </span>
+                {!isDiscount && absCostNum > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsDiscount(true)}
+                    className="text-[11px] font-medium text-emerald-700 hover:underline whitespace-nowrap"
+                  >
+                    -차감으로 전환
+                  </button>
+                )}
               </div>
             </div>
           ) : paymentMethod === 'gift' ? (

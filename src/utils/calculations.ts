@@ -1,8 +1,105 @@
 import {
   CashflowSettings,
   MonthlyCashflowPoint,
+  WeddingCategory,
   WeddingExpenseItem,
 } from '../types/wedding';
+import { WEDDING_CATEGORIES } from '../data/initialData';
+
+const GROUP_CATEGORY_ALIASES: Record<string, WeddingCategory> = {
+  웨딩홀: '웨딩홀',
+  예식장: '웨딩홀',
+  식장: '웨딩홀',
+  홀: '웨딩홀',
+  스드메: '스드메·본식',
+  예식: '스드메·본식',
+  본식: '스드메·본식',
+  촬영: '스드메·본식',
+  '스드메·본식': '스드메·본식',
+  예물: '예물·예복·혼주',
+  예복: '예물·예복·혼주',
+  혼주: '예물·예복·혼주',
+  한복: '예물·예복·혼주',
+  '예물·예복·혼주': '예물·예복·혼주',
+  신혼여행: '신혼여행',
+  허니문: '신혼여행',
+  혼수: '혼수(가전·가구)',
+  가전: '혼수(가전·가구)',
+  가구: '혼수(가전·가구)',
+  '가전·가구': '혼수(가전·가구)',
+  '혼수(가전·가구)': '혼수(가전·가구)',
+  청첩장: '청첩장·모임',
+  모임: '청첩장·모임',
+  청첩장모임: '청첩장·모임',
+  '청첩장·모임': '청첩장·모임',
+};
+
+export function resolveKnownCategoryFromGroup(groupVal: string): WeddingCategory | null {
+  const clean = (groupVal || '').trim();
+  if (!clean) return null;
+  if (WEDDING_CATEGORIES.includes(clean as WeddingCategory)) {
+    return clean as WeddingCategory;
+  }
+  if (GROUP_CATEGORY_ALIASES[clean]) {
+    return GROUP_CATEGORY_ALIASES[clean];
+  }
+  return null;
+}
+
+export function buildGroupCategoryMap(
+  items: WeddingExpenseItem[]
+): Record<string, WeddingCategory> {
+  const map: Record<string, WeddingCategory> = {};
+
+  // First pass: prefer regular positive expense items (non-point, non-service) as anchor categories
+  items.forEach((item) => {
+    const g = (item.groupName || '').trim();
+    if (!g || map[g]) return;
+    if (
+      item.totalCost >= 0 &&
+      item.paymentMethod !== 'point' &&
+      item.paymentMethod !== 'service'
+    ) {
+      map[g] = resolveKnownCategoryFromGroup(g) ?? item.category;
+    }
+  });
+
+  // Second pass: fill remaining groups from any item
+  items.forEach((item) => {
+    const g = (item.groupName || '').trim();
+    if (!g || map[g]) return;
+    map[g] = resolveKnownCategoryFromGroup(g) ?? item.category;
+  });
+
+  return map;
+}
+
+export function resolveCategoryForGroup(
+  groupVal: string,
+  groupCategoryMap: Record<string, WeddingCategory>,
+  fallback: WeddingCategory
+): WeddingCategory {
+  const known = resolveKnownCategoryFromGroup(groupVal);
+  if (known) return known;
+  const clean = (groupVal || '').trim();
+  if (clean && groupCategoryMap[clean]) {
+    return groupCategoryMap[clean];
+  }
+  return fallback;
+}
+
+export function getEffectiveCategory(
+  item: WeddingExpenseItem,
+  groupCategoryMap: Record<string, WeddingCategory>
+): WeddingCategory {
+  const g = (item.groupName || '').trim();
+  const known = resolveKnownCategoryFromGroup(g);
+  if (known) return known;
+  if (g && groupCategoryMap[g] && (item.totalCost < 0 || item.paymentMethod === 'point')) {
+    return groupCategoryMap[g];
+  }
+  return item.category;
+}
 
 export function buildMonthKeys(startMonth: string, endMonth: string): string[] {
   if (!startMonth || !endMonth) return [];

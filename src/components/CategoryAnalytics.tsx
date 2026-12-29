@@ -105,6 +105,9 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
 
   const discountItems = items.filter((i) => i.totalCost < 0 && i.paymentMethod !== 'service');
   const discountTotal = discountItems.reduce((s, i) => s + i.totalCost, 0);
+  const pointDeductionItems = discountItems.filter((i) => i.paymentMethod === 'point');
+  const pointDeductionTotal = pointDeductionItems.reduce((s, i) => s + i.totalCost, 0);
+  const otherDeductionTotal = discountTotal - pointDeductionTotal;
 
   return (
     <div className="space-y-6">
@@ -117,12 +120,19 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
                 항목별 지출 통계 (목표 대비)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                카테고리를 클릭하면 해당 항목의 준비 체크리스트로 이동합니다.
+                포인트·축의·할인 차감이 반영된 실지출 기준이며, 클릭 시 체크리스트로 이동합니다.
               </p>
             </div>
-            <span className="text-xs font-mono text-slate-500 tabular-nums whitespace-nowrap">
-              총 {formatCompactKRW(totalWeddingCost)}
-            </span>
+            <div className="text-right shrink-0">
+              <span className="text-xs font-mono text-slate-700 font-medium tabular-nums whitespace-nowrap">
+                총 {formatCompactKRW(totalWeddingCost)}
+              </span>
+              {discountTotal < 0 && (
+                <div className="text-[11px] font-medium text-emerald-700 tabular-nums whitespace-nowrap">
+                  차감 {formatCompactKRW(discountTotal)} 반영
+                </div>
+              )}
+            </div>
           </div>
 
           <div className="mt-5">
@@ -184,12 +194,23 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
 
                     <div className="flex items-center gap-3 shrink-0">
                       <div className="text-right">
-                        <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
-                          {formatCompactKRW(stat.plannedTotal)}
-                        </span>
-                        <span className="text-xs text-slate-400 font-mono tabular-nums ml-1.5">
-                          / {formatCompactKRW(stat.allocated)}
-                        </span>
+                        <div>
+                          <span className="text-sm font-semibold text-slate-900 font-mono tabular-nums">
+                            {formatCompactKRW(stat.plannedTotal)}
+                          </span>
+                          <span className="text-xs text-slate-400 font-mono tabular-nums ml-1.5">
+                            / {formatCompactKRW(stat.allocated)}
+                          </span>
+                        </div>
+                        {stat.deductionTotal < 0 && (
+                          <div className="text-[11px] font-medium text-emerald-700 tabular-nums">
+                            원래 {formatCompactKRW(stat.grossTotal)} ·{' '}
+                            {stat.pointDeductionTotal === stat.deductionTotal
+                              ? `포인트 ${formatCompactKRW(stat.pointDeductionTotal)}`
+                              : `차감 ${formatCompactKRW(stat.deductionTotal)}`}{' '}
+                            반영
+                          </div>
+                        )}
                       </div>
                       <ArrowUpRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-slate-700" />
                     </div>
@@ -307,8 +328,15 @@ export const CategoryAnalytics: React.FC<CategoryAnalyticsProps> = ({
                 </div>
               )}
               {discountItems.length > 0 && (
-                <div className="mt-2 text-xs font-medium text-emerald-700 tabular-nums">
-                  포인트·축의·할인 차감 ({discountItems.length}건): {formatCompactKRW(discountTotal)} 절감 반영됨
+                <div className="mt-2 text-xs font-medium text-emerald-700 tabular-nums space-y-0.5">
+                  <div>
+                    포인트·축의·할인 차감 ({discountItems.length}건): {formatCompactKRW(discountTotal)} 절감 반영됨
+                  </div>
+                  {pointDeductionItems.length > 0 && otherDeductionTotal < 0 && (
+                    <div className="text-[11px] font-normal text-emerald-700/90">
+                      포인트 차감 {formatCompactKRW(pointDeductionTotal)} · 기타 차감 {formatCompactKRW(otherDeductionTotal)}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
