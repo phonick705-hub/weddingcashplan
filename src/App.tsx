@@ -34,6 +34,8 @@ import {
   formatWon,
   getDDayInfo,
   getEffectiveCategory,
+  migrateCategoryBudgets,
+  migrateLegacyCategory,
 } from './utils/calculations';
 import { SpreadsheetLedger } from './components/SpreadsheetLedger';
 import { MonthlyLineChart } from './components/MonthlyLineChart';
@@ -67,6 +69,11 @@ function loadLocalItems(): WeddingExpenseItem[] {
     return sortExpenseItems(
       parsed.map((item) => ({
         ...item,
+        category: migrateLegacyCategory(
+          item.category,
+          typeof item.name === 'string' ? item.name : '',
+          typeof item.groupName === 'string' ? item.groupName : ''
+        ),
         paymentMethod:
           item.paymentMethod === 'cash' ||
           item.paymentMethod === 'point' ||
@@ -105,10 +112,10 @@ function loadLocalSettings(): CashflowSettings {
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
-        categoryBudgets: {
-          ...DEFAULT_SETTINGS.categoryBudgets,
-          ...parsed.categoryBudgets,
-        },
+        categoryBudgets: migrateCategoryBudgets(
+          parsed.categoryBudgets,
+          DEFAULT_SETTINGS.categoryBudgets
+        ),
       };
     }
     return DEFAULT_SETTINGS;

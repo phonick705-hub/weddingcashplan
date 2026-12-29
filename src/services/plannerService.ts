@@ -20,7 +20,8 @@ import {
   WeddingCategory,
   WeddingExpenseItem,
 } from '../types/wedding';
-import { DEFAULT_SETTINGS, WEDDING_CATEGORIES } from '../data/initialData';
+import { DEFAULT_SETTINGS } from '../data/initialData';
+import { migrateCategoryBudgets, migrateLegacyCategory } from '../utils/calculations';
 
 export function sanitizePayer(val: unknown): PayerType {
   return val === 'groom' || val === 'bride' || val === 'joint' ? val : 'joint';
@@ -71,14 +72,12 @@ export function sortExpenseItems(list: WeddingExpenseItem[]): WeddingExpenseItem
 }
 
 function sanitizeCategoryBudgets(
-  budgets: Partial<Record<WeddingCategory, number>> | undefined
+  budgets: Partial<Record<string, number>> | undefined
 ): Record<WeddingCategory, number> {
-  const result = {} as Record<WeddingCategory, number>;
-  WEDDING_CATEGORIES.forEach((cat) => {
-    const raw = budgets?.[cat] ?? DEFAULT_SETTINGS.categoryBudgets[cat];
-    result[cat] = Math.max(0, Math.round(Number(raw) || 0));
-  });
-  return result;
+  return migrateCategoryBudgets(
+    budgets as Record<string, unknown> | undefined,
+    DEFAULT_SETTINGS.categoryBudgets
+  );
 }
 
 function sanitizePlannerSettings(settings: CashflowSettings) {
@@ -128,7 +127,7 @@ function sanitizeExpenseItem(item: WeddingExpenseItem, userUid: string) {
 
   const basePayload: Record<string, unknown> = {
     name: (item.name || '항목').trim().slice(0, 100) || '항목',
-    category: WEDDING_CATEGORIES.includes(item.category) ? item.category : '웨딩홀',
+    category: migrateLegacyCategory(item.category, item.name, item.groupName),
     paymentMethod: sanitizePaymentMethod(item.paymentMethod),
     isInstallment: item.paymentMethod === 'card' ? Boolean(item.isInstallment) : false,
     installments:
@@ -219,7 +218,11 @@ export function subscribePlannerItems(
         return {
           id: d.id,
           name: String(data.name || ''),
-          category: WEDDING_CATEGORIES.includes(data.category) ? data.category : '웨딩홀',
+          category: migrateLegacyCategory(
+            data.category,
+            String(data.name || ''),
+            typeof data.groupName === 'string' ? data.groupName : ''
+          ),
           paymentMethod: sanitizePaymentMethod(data.paymentMethod),
           isInstallment: Boolean(data.isInstallment),
           installments: Math.max(1, Number(data.installments) || 1),

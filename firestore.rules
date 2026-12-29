@@ -55,23 +55,26 @@ service cloud.firestore {
       return budgets is map &&
         budgets.keys().hasAll([
           '웨딩홀',
-          '스드메·본식',
-          '예물·예복·혼주',
+          '스드메·예복',
+          '예물·혼주',
+          '예식(본식)',
           '신혼여행',
           '혼수(가전·가구)',
           '청첩장·모임'
         ]) &&
         budgets.keys().hasOnly([
           '웨딩홀',
-          '스드메·본식',
-          '예물·예복·혼주',
+          '스드메·예복',
+          '예물·혼주',
+          '예식(본식)',
           '신혼여행',
           '혼수(가전·가구)',
           '청첩장·모임'
         ]) &&
         budgets['웨딩홀'] is number && budgets['웨딩홀'] >= 0 &&
-        budgets['스드메·본식'] is number && budgets['스드메·본식'] >= 0 &&
-        budgets['예물·예복·혼주'] is number && budgets['예물·예복·혼주'] >= 0 &&
+        budgets['스드메·예복'] is number && budgets['스드메·예복'] >= 0 &&
+        budgets['예물·혼주'] is number && budgets['예물·혼주'] >= 0 &&
+        budgets['예식(본식)'] is number && budgets['예식(본식)'] >= 0 &&
         budgets['신혼여행'] is number && budgets['신혼여행'] >= 0 &&
         budgets['혼수(가전·가구)'] is number && budgets['혼수(가전·가구)'] >= 0 &&
         budgets['청첩장·모임'] is number && budgets['청첩장·모임'] >= 0;
@@ -179,8 +182,9 @@ service cloud.firestore {
       data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
       data.category in [
         '웨딩홀',
-        '스드메·본식',
-        '예물·예복·혼주',
+        '스드메·예복',
+        '예물·혼주',
+        '예식(본식)',
         '신혼여행',
         '혼수(가전·가구)',
         '청첩장·모임'

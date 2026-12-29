@@ -11,16 +11,28 @@ const GROUP_CATEGORY_ALIASES: Record<string, WeddingCategory> = {
   예식장: '웨딩홀',
   식장: '웨딩홀',
   홀: '웨딩홀',
-  스드메: '스드메·본식',
-  예식: '스드메·본식',
-  본식: '스드메·본식',
-  촬영: '스드메·본식',
-  '스드메·본식': '스드메·본식',
-  예물: '예물·예복·혼주',
-  예복: '예물·예복·혼주',
-  혼주: '예물·예복·혼주',
-  한복: '예물·예복·혼주',
-  '예물·예복·혼주': '예물·예복·혼주',
+  스드메: '스드메·예복',
+  예복: '스드메·예복',
+  정장: '스드메·예복',
+  턱시도: '스드메·예복',
+  촬영: '스드메·예복',
+  스튜디오: '스드메·예복',
+  드레스: '스드메·예복',
+  메이크업: '스드메·예복',
+  '스드메·예복': '스드메·예복',
+  '스드메, 예복': '스드메·예복',
+  '스드메,예복': '스드메·예복',
+  예물: '예물·혼주',
+  혼주: '예물·혼주',
+  한복: '예물·혼주',
+  웨딩밴드: '예물·혼주',
+  '예물·혼주': '예물·혼주',
+  '예물, 혼주': '예물·혼주',
+  '예물,혼주': '예물·혼주',
+  예식: '예식(본식)',
+  본식: '예식(본식)',
+  '예식(본식)': '예식(본식)',
+  본식스냅: '예식(본식)',
   신혼여행: '신혼여행',
   허니문: '신혼여행',
   혼수: '혼수(가전·가구)',
@@ -32,7 +44,85 @@ const GROUP_CATEGORY_ALIASES: Record<string, WeddingCategory> = {
   모임: '청첩장·모임',
   청첩장모임: '청첩장·모임',
   '청첩장·모임': '청첩장·모임',
+  '청첩장, 모임': '청첩장·모임',
+  '청첩장,모임': '청첩장·모임',
 };
+
+export function migrateLegacyCategory(
+  rawCategory: unknown,
+  itemName = '',
+  groupName = ''
+): WeddingCategory {
+  const cat = String(rawCategory || '').trim();
+  if (WEDDING_CATEGORIES.includes(cat as WeddingCategory)) {
+    return cat as WeddingCategory;
+  }
+
+  const groupMatch = resolveKnownCategoryFromGroup(groupName);
+  if (groupMatch) {
+    return groupMatch;
+  }
+
+  const hay = `${groupName} ${itemName}`.trim();
+
+  if (cat === '스드메·본식') {
+    if (hay.includes('촬영용')) return '스드메·예복';
+    if (
+      hay.includes('본식') ||
+      hay.includes('예식') ||
+      hay.includes('스냅') ||
+      hay.includes('DVD') ||
+      hay.includes('주례') ||
+      hay.includes('사회') ||
+      hay.includes('축가') ||
+      hay.includes('원판') ||
+      hay.includes('폐백')
+    ) {
+      return '예식(본식)';
+    }
+    return '스드메·예복';
+  }
+
+  if (cat === '예물·예복·혼주') {
+    if (
+      hay.includes('예복') ||
+      hay.includes('정장') ||
+      hay.includes('턱시도') ||
+      hay.includes('수트')
+    ) {
+      return '스드메·예복';
+    }
+    return '예물·혼주';
+  }
+
+  const aliasMatch = resolveKnownCategoryFromGroup(cat);
+  if (aliasMatch) return aliasMatch;
+
+  return '웨딩홀';
+}
+
+export function migrateCategoryBudgets(
+  rawBudgets: Record<string, unknown> | undefined,
+  defaults: Record<WeddingCategory, number>
+): Record<WeddingCategory, number> {
+  const src = rawBudgets || {};
+  const hasNewSplitKeys =
+    '스드메·예복' in src || '예물·혼주' in src || '예식(본식)' in src;
+
+  const result = {} as Record<WeddingCategory, number>;
+  WEDDING_CATEGORIES.forEach((cat) => {
+    if (cat in src && src[cat] !== undefined && src[cat] !== null) {
+      result[cat] = Math.max(0, Math.round(Number(src[cat]) || 0));
+    } else if (!hasNewSplitKeys && cat === '스드메·예복' && '스드메·본식' in src) {
+      result[cat] = Math.max(0, Math.round(Number(src['스드메·본식']) || defaults[cat]));
+    } else if (!hasNewSplitKeys && cat === '예물·혼주' && '예물·예복·혼주' in src) {
+      result[cat] = Math.max(0, Math.round(Number(src['예물·예복·혼주']) || defaults[cat]));
+    } else {
+      result[cat] = Math.max(0, Math.round(Number(defaults[cat]) || 0));
+    }
+  });
+  return result;
+}
 
 export function resolveKnownCategoryFromGroup(groupVal: string): WeddingCategory | null {
   const clean = (groupVal || '').trim();
